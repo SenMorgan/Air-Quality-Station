@@ -32,11 +32,11 @@
 #define MQTT_HEARTBEAT_INTERVAL     (5UL * 60 * 1000) // 5 minutes
 // Minimal changes to publish a value before its heartbeat
 #define MIN_CHANGE_TEMPERATURE      0.1F  // °C
-#define MIN_CHANGE_HUMIDITY         0.5F  // %
-#define MIN_CHANGE_PRESSURE         0.2F  // hPa
+#define MIN_CHANGE_HUMIDITY         0.2F  // %
+#define MIN_CHANGE_PRESSURE         0.1F  // hPa
 #define MIN_CHANGE_IAQ              2.0F
 #define MIN_CHANGE_CO2              10.0F // ppm
-#define MIN_CHANGE_VOC              0.05F // ppm
+#define MIN_CHANGE_VOC              0.02F // ppm
 #define MIN_CHANGE_PM25             1.0F  // µg/m³
 #define MIN_CHANGE_RSSI             5.0F  // dBm
 // Random delay of discovery after the Home Assistant start
