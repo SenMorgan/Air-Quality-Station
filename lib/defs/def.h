@@ -25,8 +25,24 @@
 #define MQTT_RSSI_TOPIC           DEFAULT_TOPIC "rssi"
 #define MQTT_BME680_STATUS_TOPIC  DEFAULT_TOPIC "bme680Status"
 
-// MQTT publish interval
-#define MQTT_PUBLISH_INTERVAL       15000 // 15 seconds
+// How often to check for changed values
+#define MQTT_CHECK_INTERVAL         15000 // 15 seconds
+// Every value is published at least once per this time, even if it has not changed.
+// Must be well below "exp_aft" in ha_discovery.h (15 minutes)
+#define MQTT_HEARTBEAT_INTERVAL     (5UL * 60 * 1000) // 5 minutes
+// Minimal changes to publish a value before its heartbeat
+#define MIN_CHANGE_TEMPERATURE      0.1F  // °C
+#define MIN_CHANGE_HUMIDITY         0.5F  // %
+#define MIN_CHANGE_PRESSURE         0.2F  // hPa
+#define MIN_CHANGE_IAQ              2.0F
+#define MIN_CHANGE_CO2              10.0F // ppm
+#define MIN_CHANGE_VOC              0.05F // ppm
+#define MIN_CHANGE_PM25             1.0F  // µg/m³
+#define MIN_CHANGE_RSSI             5.0F  // dBm
+// Random delay of discovery after the Home Assistant start
+#define DISCOVERY_MAX_DELAY         5000
+// Delay of publishing all states after discovery
+#define STATES_AFTER_DISCOVERY_DELAY 10000
 // Reconnecting to MQTT server delay
 #define RECONNECT_DELAY             5000
 // Limits for the blocking parts of connecting to MQTT server

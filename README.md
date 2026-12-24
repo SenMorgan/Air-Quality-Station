@@ -64,7 +64,7 @@ there was a timing violation (i.e. BSEC was called too early or too late), which
 **IAQ Accuracy=3** means BSEC calibrated successfully.
 
 ## Home Assistant
-The station announces itself via [MQTT discovery](https://www.home-assistant.io/integrations/mqtt/#mqtt-discovery), no YAML is needed.
+The station announces itself via [MQTT discovery](https://www.home-assistant.io/integrations/mqtt/#mqtt-discovery), no YAML is needed. Home Assistant 2025.10 or newer is required.
 A single retained device-based discovery message is published to `homeassistant/device/air_quality_station/config`
 after every connection to the broker and whenever Home Assistant sends `online` to `homeassistant/status`.
 The payload is defined in `lib/ha_discovery/ha_discovery.h`.
@@ -85,6 +85,8 @@ The payload is defined in `lib/ha_discovery/ha_discovery.h`.
 | Wi-Fi Signal | `air-quality-station/rssi` | dBm |
 
 Availability: `air-quality-station/availability` (`online` / `offline`, retained, `offline` is the MQTT Last Will).
+Values are checked every 15 seconds and published only if they have changed noticeably (see `MIN_CHANGE_*` in `lib/defs/def.h`),
+but at least every 5 minutes. Digital inputs are published immediately. All values are also published 10 seconds after discovery.
 Values that are not available (PM2.5 before the first 5 valid frames or when the sensor is silent,
 BME680 values before the first sample or when the sensor is stalled, IAQ/CO2/VOC while BSEC accuracy is 0) are not published at all, instead of sending a placeholder.
 
