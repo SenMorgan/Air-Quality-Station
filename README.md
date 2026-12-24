@@ -35,8 +35,9 @@ and disturb the timing of the BSEC library.
   not help, the station works on without the BME680: its values are `null`, the status entity says
   `sensor_error` or `algorithm_error`, PM2.5 and the inputs go on. Another restart is allowed after
   an hour without errors or a power cycle.
-- Safe mode: after three crash restarts in a row only WiFi and OTA run, so a broken build can be
-  replaced over the air. It ends with a restart after 15 minutes.
+- Safe mode: after three crash restarts in a row (exception, watchdog, panic, failed assert), each
+  within 5 minutes of the start, only WiFi and OTA run, so a broken build can be replaced over the
+  air. It ends with a restart after 15 minutes.
 - Tests on the PC: `pio test -e native` (needs gcc). To simulate a missing BME680, build with
   swapped I2C pins: `-DSDA_PIN=14 -DSCL_PIN=12`.
 
@@ -121,9 +122,22 @@ last will). Sensors expire after 900 s without a message.
 | `restart_reason` | `sensor.…_restart_reason` | | never |
 | `uptime` | `sensor.…_uptime`, shown as the time of the last start | | never |
 
-Values are checked every 15 seconds and sent when one has changed noticeably, and at least every
-5 minutes. A change of a digital input is sent at once. All values are also sent 10 seconds after
-discovery and after Home Assistant's `online`.
+Values are checked every 15 seconds and sent when one differs enough from the last message, and at
+least every 5 minutes. A change of a digital input is sent at once. All values are also sent
+10 seconds after discovery and after Home Assistant's `online`.
+
+| Value | Sent when it has changed by |
+|---|---|
+| Temperature, humidity, pressure | 0.1 °C, 0.2 %, 0.1 hPa |
+| VOC | 0.02 ppm, or 4 % of the last sent value if that is more (above 0.5 ppm) |
+| CO2 | 10 ppm, or 2 % (above 500 ppm) |
+| IAQ | 2, or 2 % (above 100) |
+| PM2.5 | 1 µg/m³ |
+| IAQ accuracy, sensor status, a value that becomes `null` or valid | any change |
+| RSSI, uptime | never the reason for a message |
+
+The percentages exist because the noise of the gas values grows with the value: at 19 ppm of VOC it
+is about 0.5 ppm.
 
 ## Hardware checklist
 - Firmware version and restart reason on the device page.

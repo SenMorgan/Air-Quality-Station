@@ -9,7 +9,7 @@ tasks 10-13.
 
 ## Layout
 `lib/` holds all decisions (header-only, no Arduino, host-tested): `station/` (state document,
-`StationApp`), `pm25/`, `debouncer/`, `sensor_guard/`, `bsec_state/`, `boot_guard/`,
+`StationFilter`, `StationApp`), `pm25/`, `debouncer/`, `sensor_guard/`, `bsec_state/`, `boot_guard/`,
 `station_tokens/`, `ha_discovery/`, `defs/`. `src/` is glue only.
 
 ## Commands
@@ -45,6 +45,16 @@ While the kit tag is not on GitHub, the git-ignored override file has
   72 the sensor-restart mark (magic `0x41515331`). Flash: BSEC state, magic `0x42534531`, in the two
   sectors below the EEPROM sector (`belowEepromFlashRegion`). The EEPROM sector keeps the 1.x
   calibration and is never written (rollback).
+- Kit RTC blocks 126-127 hold the crash mark. `static_assert`s in `lib/boot_guard/boot_guard.h` check
+  every project range; a new one needs its own.
+- `HAKIT_CRASH_MARK_CALLBACK()` stays in `src/main.cpp` (from `lib/` it is silently not linked), and
+  `restartReason()` is called first in `setup()`, before the safe-mode branch: it uses up the mark.
+  Check: `~/.platformio/packages/toolchain-xtensa/bin/xtensa-lx106-elf-nm .pio/build/<env>/firmware.elf | grep " custom_crash_callback$"`
+  must say `T`, not `W`.
+- Publish thresholds (`lib/station/station_state.h`, applied by `StationFilter`): the larger of
+  `kMinChange` and `kMinRelativeChange` of the last published value. The owner chose VOC 0.02 ppm,
+  humidity 0.2 %, pressure 0.1 hPa: they stay in force in clean air, so VOC may not get more than 4 %
+  (0.02 of 0.5 ppm). RSSI and uptime never cause a publish.
 - Never add a filesystem: the lower state sector is the last one of the filesystem area.
 - The discovery header is included by one translation unit only.
 
@@ -82,6 +92,6 @@ discovery topic first. If the device does not answer OTA, connect USB.
 `check_version.py --tag v2.0.0 --define HAKIT_FW_VERSION --file lib/defs/def.h`, green CI,
 annotated tag, no binaries attached; then update `docs/FLEET.md` of the kit.
 
-## Measured (2026-12-24, inputs enabled)
-Image 396 064 B (flash use 391 904 B), static RAM 37 352 B of 81 920, IRAM 30 484 B of 49 152,
+## Measured (2026-12-25, inputs enabled)
+Image 396 544 B (flash use 392 396 B), static RAM 37 372 B of 81 920, IRAM 30 484 B of 49 152,
 `BSEC_MAX_STATE_BLOB_SIZE` 155, discovery payload 4 313 B.
