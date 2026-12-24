@@ -11,21 +11,50 @@ The project was created in PlatformIO 04.06.2022
 <br>
 
 ## Build and settings
-1. Install (if you haven't already) [PlatformIO](https://platformio.org/) extension for VS Code.
-2. Create a copy of `platformio_override.ini.example` and rename it to `platformio_override.ini`.
-3. Set your own values in `platformio_override.ini`. The build fails if a mandatory one (WiFi SSID, MQTT server and port, hostnames, OTA password) is empty.
-4. Update hardware and other settings in `lib/defs/def.h` file if needed.
-5. Build and upload the project to your ESP device using PlatformIO.
+1. Install [PlatformIO](https://platformio.org/).
+2. Copy `platformio_override.ini.example` to `platformio_override.ini` and replace every `***`.
+   The settings are `WIFI_SSID`, `WIFI_PASSWORD`, `MQTT_HOST`, `MQTT_PORT`, `MQTT_PASSWORD` (as build
+   flags in the `[override]` section) and `ota_password`, `ota_host`. Optional: `WIFI_SSID_2` and
+   `WIFI_PASSWORD_2` (a second network), `-DDIGITAL_INPUTS_ENABLED=1`, `HAKIT_SLUG` and
+   `HAKIT_DEVICE_ID` (a second unit). The build fails if a mandatory setting is empty.
+3. The broker login is always the slug, `air-quality-station`; create it with the password you set.
+4. `pio run -e d1_mini -t upload` (USB), or `pio run -e d1_mini-OTA -t upload` (over the air; the
+   computer's port is fixed to 41000, allow it in your firewall).
 
-> `platformio_override.ini` contains your credentials and is ignored by git - never commit it.
+`platformio_override.ini` holds your credentials and is ignored by git, as is `.vscode/`, where
+PlatformIO writes them too. No firmware binaries are published: they would contain passwords.
+
+With a host name (not an IP address) in `MQTT_HOST`, a connection attempt can take about 2 s longer
+and disturb the timing of the BSEC library.
 
 ### Notes
-- Digital inputs are disabled by default. Add `'-DDIGITAL_INPUTS_ENABLED=1'` to `build_flags` in `platformio_override.ini` to enable them.
-- BSEC calibration state is saved to EEPROM (flash) when IAQ accuracy first reaches 3 and then every 6 hours (`BSEC_STATE_SAVE_PERIOD`), so the calibration survives reboots. It is also saved before an OTA update and before a restart caused by a BME680 error. The state is saved only while the accuracy is 3.
-- On ESP8266 the precompiled BSEC library does not fit into IRAM, so `scripts/bsec_irom.py` moves it to flash during the build.
-- On a BME680 error the status LED blinks for 10 seconds and the device restarts once. If it does not help, the station keeps working without the BME680 and reports the error to `air-quality-station/bme680Status`. Another restart is allowed only after an hour of work without errors or a power cycle. If the BME680 fails during operation and comes back, it is used again automatically. If it was not found at startup, it is not used until the next restart.
-- Unit tests run on the PC: `pio test -e native` (needs gcc). To simulate a missing BME680 on the device, build with swapped I2C pins: `'-DSDA_PIN=14' '-DSCL_PIN=12'`.
-- To update over the air use the `d1_mini-OTA` environment. `--auth` in `platformio_override.ini` must match `OTA_PASSWORD`. `upload_flags` in the override replace the ones from `platformio.ini` completely.
+- BSEC calibration state is saved to flash when IAQ accuracy first reaches 3, then every 6 hours,
+  before an OTA update and before a restart caused by a sensor error.
+- `scripts/bsec_irom.py` moves the precompiled BSEC library from IRAM to flash during the build.
+- On a BME680 error the status LED blinks for 10 seconds and the device restarts once. If that does
+  not help, the station works on without the BME680: its values are `null`, the status entity says
+  `sensor_error` or `algorithm_error`, PM2.5 and the inputs go on. Another restart is allowed after
+  an hour without errors or a power cycle.
+- Safe mode: after three crash restarts in a row only WiFi and OTA run, so a broken build can be
+  replaced over the air. It ends with a restart after 15 minutes.
+- Tests on the PC: `pio test -e native` (needs gcc). To simulate a missing BME680, build with
+  swapped I2C pins: `-DSDA_PIN=14 -DSCL_PIN=12`.
+
+## Migrating from 1.x
+1. Convert your settings: `python scripts/migrate_override.py`, then
+   `python scripts/migrate_override.py --check`. The script needs the new broker login as a
+   commented block in the file (a line containing `New broker login for this device`, followed by
+   `;   user: air-quality-station` and `;   password: <password>`). The original is kept in
+   `.rollback/`.
+2. **Before the first start of 2.0.0**, remove the old device in Home Assistant: delete it in the
+   MQTT integration, or publish an empty retained message to
+   `homeassistant/device/air_quality_station/config` while 1.x can no longer announce itself.
+3. All entity ids stay except the status: `sensor.air_quality_station_bme680_status` becomes
+   `sensor.air_quality_station_environment_sensor_status`. Area, custom names and the enabled state
+   of the RSSI entity have to be set again.
+4. The old state topics were not retained, so there is nothing to clean on the broker.
+5. The BSEC calibration is imported automatically. It is kept for a rollback to 1.x, but what 2.0.0
+   has learned since is not seen by 1.x.
 
 ## Wiring (Wemos D1 mini)
 | Signal                       | GPIO | Pin |
@@ -67,36 +96,51 @@ there was a timing violation (i.e. BSEC was called too early or too late), which
 **IAQ Accuracy=3** means BSEC calibrated successfully.
 
 ## Home Assistant
-The station announces itself via [MQTT discovery](https://www.home-assistant.io/integrations/mqtt/#mqtt-discovery), no YAML is needed. Home Assistant 2025.10 or newer is required.
-A single retained device-based discovery message is published to `homeassistant/device/air_quality_station/config`
-after every connection to the broker and whenever Home Assistant sends `online` to `homeassistant/status`.
-The payload is defined in `lib/ha_discovery/ha_discovery.h`.
+Home Assistant 2026.12.2 or newer. The station announces itself with a retained
+[device discovery](https://www.home-assistant.io/integrations/mqtt/#mqtt-discovery) message on
+`homeassistant/device/air_quality_station/config` after every connection to the broker, and needs no
+YAML. All values are one JSON document on `air-quality-station/state` (not retained). The station
+takes no commands.
 
-| Entity | State topic | Unit |
-|---|---|---|
-| Temperature | `air-quality-station/temperature` | °C |
-| Humidity | `air-quality-station/humidity` | % |
-| Pressure | `air-quality-station/pressure` | hPa |
-| IAQ (static IAQ) | `air-quality-station/iaq` | IAQ |
-| IAQ Accuracy | `air-quality-station/iaqAccuracy` | 0..3 |
-| CO2 equivalent | `air-quality-station/co2Equivalent` | ppm |
-| Breath VOC equivalent | `air-quality-station/breathVocEquivalent` | ppm |
-| PM2.5 | `air-quality-station/pm25` | µg/m³ |
-| Digital Input 1, 2 (optional; `1` = open, `0` = pulled to GND) | `air-quality-station/dig_input_1`, `dig_input_2` | `1` / `0` |
-| BME680 Status | `air-quality-station/bme680Status` | `OK` / `No data` / error text |
-| Uptime | `air-quality-station/uptime` | s |
-| Wi-Fi Signal | `air-quality-station/rssi` | dBm |
+Availability: `air-quality-station/availability` (`online` / `offline`, retained, `offline` is the
+last will). Sensors expire after 900 s without a message.
 
-Availability: `air-quality-station/availability` (`online` / `offline`, retained, `offline` is the MQTT Last Will).
-Values are checked every 15 seconds and published only if they have changed noticeably (see `MIN_CHANGE_*` in `lib/defs/def.h`),
-but at least every 5 minutes. Digital inputs are published immediately. All values are also published 10 seconds after discovery.
-Values that are not available (PM2.5 before the first 5 valid frames or when the sensor is silent,
-BME680 values before the first sample or when the sensor is stalled, IAQ/CO2/VOC while BSEC accuracy is 0) are not published at all, instead of sending a placeholder.
+| Key | Entity (`air_quality_station_…`) | Unit | `null` when |
+|---|---|---|---|
+| `temperature` | `sensor.…_temperature` | °C | no BME680 sample for 60 s, or a sensor error |
+| `humidity` | `sensor.…_humidity` | % | the same |
+| `pressure` | `sensor.…_pressure` | hPa | the same, or a reading of 0 |
+| `iaq` | `sensor.…_iaq` (static IAQ) | IAQ | the same, or IAQ accuracy 0 |
+| `iaq_accuracy` | `sensor.…_iaq_accuracy`: `stabilizing`, `uncertain`, `calibrating`, `calibrated` | | no data |
+| `co2` | `sensor.…_co2` (equivalent) | ppm | no data, or IAQ accuracy 0 |
+| `voc` | `sensor.…_voc` (breath VOC equivalent) | ppm | no data, or IAQ accuracy 0 |
+| `pm25` | `sensor.…_pm2_5` | µg/m³ | fewer than 5 frames, or none for 5 minutes |
+| `environment_sensor_status` | `sensor.…_environment_sensor_status`: `ok`, `no_data`, `sensor_error`, `algorithm_error` | | never |
+| `digital_input_1`, `_2` (optional) | `binary_sensor.…_digital_input_1`, `_2`: `ON` = contact open | | never |
+| `rssi` | `sensor.…_rssi` (disabled by default) | dBm | never |
+| `restart_reason` | `sensor.…_restart_reason` | | never |
+| `uptime` | `sensor.…_uptime`, shown as the time of the last start | | never |
+
+Values are checked every 15 seconds and sent when one has changed noticeably, and at least every
+5 minutes. A change of a digital input is sent at once. All values are also sent 10 seconds after
+discovery and after Home Assistant's `online`.
+
+## Hardware checklist
+- Firmware version and restart reason on the device page.
+- Only discovery and availability are retained; a state message at least every 5 minutes or so.
+- Breathing on the sensor changes humidity within 15 s.
+- Broker away for 10 minutes: no restart loop, clean recovery.
+- Home Assistant restart: values return without a device restart.
+- Power cut: `offline` appears; afterwards the calibration is restored.
+- Each digital input changes its entity within a second.
+- Swapped I2C pins: one restart, then `sensor_error`, PM2.5 and inputs still reported.
+- OTA: same version accepted, wrong password refused.
+- A deliberately crashing build (`-DTEST_CRASH_AFTER_S=20`) reaches safe mode and is replaced over the air.
+- 24-hour soak without `unavailable` gaps.
 
 ## Dependencies
-All dependencies will be automatically installed by PlatformIO:
-- BSEC Software Library@1.8.1492
-- PubSubClient@2.8.0
+Installed by PlatformIO: `ha-device-kit` v1.0.0, PubSubClient3 3.3.2, BSEC Software Library 1.8.1492,
+Unity 2.6.1 (tests).
 
 ## Copyright
 Copyright (c) 2022 Sen Morgan. Licensed under the MIT license, see LICENSE.md
