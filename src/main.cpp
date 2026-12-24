@@ -299,9 +299,9 @@ bool checkIaqSensorStatus(void)
     {
         lastBme68xStatus = iaqSensor.bme68xStatus;
         if (iaqSensor.bme68xStatus < BME68X_OK)
-            handleSensorError("BME68X", iaqSensor.bme68xStatus);
+            handleSensorError("BME680", iaqSensor.bme68xStatus);
         else if (iaqSensor.bme68xStatus > BME68X_OK)
-            Serial.println("BME68X warning code : " + String(iaqSensor.bme68xStatus));
+            Serial.println("BME680 warning code : " + String(iaqSensor.bme68xStatus));
     }
 
     return iaqSensor.bsecStatus >= BSEC_OK && iaqSensor.bme68xStatus >= BME68X_OK;

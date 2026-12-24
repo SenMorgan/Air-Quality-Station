@@ -16,9 +16,9 @@ void test_dead_sensor_restarts_once()
     {
         SensorGuard guard(HOUR);
         guard.begin(rtcFlag);
-        if (!guard.onError("BME68X", -2))
+        if (!guard.onError("BME680", -2))
         {
-            TEST_ASSERT_EQUAL_STRING("BME68X error -2", guard.status(false));
+            TEST_ASSERT_EQUAL_STRING("BME680 error -2", guard.status(false));
             break;
         }
         rtcFlag = true;
@@ -31,7 +31,7 @@ void test_transient_error_is_cured_by_restart()
 {
     SensorGuard first(HOUR);
     first.begin(false);
-    TEST_ASSERT_TRUE(first.onError("BME68X", -2));
+    TEST_ASSERT_TRUE(first.onError("BME680", -2));
 
     SensorGuard second(HOUR);
     second.begin(true);
@@ -49,7 +49,7 @@ void test_flaky_sensor_does_not_loop()
     for (uint32_t t = SAMPLE; t < 24 * HOUR; t += SAMPLE)
     {
         if (t % (10UL * 60 * 1000) == 0)
-            restarts += guard.onError("BME68X", -2);
+            restarts += guard.onError("BME680", -2);
         else
             guard.onSample(t);
     }
