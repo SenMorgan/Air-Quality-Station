@@ -79,8 +79,8 @@ class MigrateTest(unittest.TestCase):
     def test_renames_settings_and_keeps_values(self):
         self.assertEqual(0, self.run_tool()[0])
         lines = self.active_lines()
-        self.assertIn("'-DWIFI_SSID=\"inventedNet\"'", lines)
-        self.assertIn("'-DWIFI_PASSWORD=\"inventedWifiPw1\"'", lines)
+        self.assertIn(f"'-DWIFI_SSID=\"{VALUES['ssid']}\"'", lines)
+        self.assertIn(f"'-DWIFI_PASSWORD=\"{VALUES['wifi']}\"'", lines)
         self.assertIn("'-DMQTT_HOST=\"broker.invalid\"'", lines)
         self.assertIn("'-DMQTT_PORT=1884'", lines)
         for old in ("WIFI_PASSWD", "MQTT_SERVER", "MQTT_LOGIN", "MQTT_USER"):
@@ -89,7 +89,7 @@ class MigrateTest(unittest.TestCase):
     def test_new_broker_password_becomes_active(self):
         self.run_tool()
         passwords = [line for line in self.active_lines() if "MQTT_PASSWORD" in line]
-        self.assertEqual(["'-DMQTT_PASSWORD=\"inventedNewPw3\"'"], passwords)
+        self.assertEqual([f"'-DMQTT_PASSWORD=\"{VALUES['new_pw']}\"'"], passwords)
 
     def test_old_login_stays_as_a_commented_pair(self):
         self.run_tool()
@@ -122,7 +122,7 @@ class MigrateTest(unittest.TestCase):
 
     def test_upload_flags_with_inline_comments_are_dropped(self):
         text = OLD.format(**VALUES).replace("--port=8266", "--port=8266      ; the device").replace(
-            "--auth=inventedOtaPw4", "--auth=inventedOtaPw4   # same as below")
+            "--auth=" + VALUES["ota"], "--auth=" + VALUES["ota"] + "   # same as below")
         self.write(self.path, text)
         self.assertEqual(0, self.run_tool()[0])
         self.assertEqual(0, self.run_tool("--check")[0])
@@ -169,7 +169,7 @@ class MigrateTest(unittest.TestCase):
         self.assertIn("WIFI_PASSWORD MISMATCH", out)
 
     def test_auth_that_differs_from_the_password_is_a_mismatch(self):
-        self.write(self.path, OLD.format(**VALUES).replace("--auth=inventedOtaPw4", "--auth=other"))
+        self.write(self.path, OLD.format(**VALUES).replace("--auth=" + VALUES["ota"], "--auth=" + "other"))
         self.run_tool()
         code, out = self.run_tool("--check")
         self.assertEqual(1, code)

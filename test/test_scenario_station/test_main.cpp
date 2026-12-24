@@ -28,6 +28,7 @@ static const char* const kDiscovery = "homeassistant/device/air_quality_station/
 static const char* const kState = "air-quality-station/state";
 static const char* const kAvailability = "air-quality-station/availability";
 
+static const char* const kInventedLogin = "invented";
 static uint32_t fixedRandom(uint32_t) { return 3200; }
 
 struct Rig {
@@ -63,7 +64,7 @@ struct Rig {
                                                 "0123456789ab");
         config.connect.clientId = "air-quality-station";
         config.connect.user = "air-quality-station";
-        config.connect.password = "invented";
+        config.connect.password = kInventedLogin;
         config.connect.willTopic = kAvailability;
         config.connect.willPayload = "offline";
         config.discovery = &discovery;
