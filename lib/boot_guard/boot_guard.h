@@ -8,6 +8,7 @@
 #include <stdint.h>
 
 #include <hakit/persist.h>
+#include <hakit/rtc_layout.h>
 #include <hakit/safe_mode.h>
 
 namespace boot_guard {
@@ -19,6 +20,11 @@ constexpr uint32_t kSafeModeMs = 900000;          // the safe mode ends with a r
 constexpr uint32_t kSafeModeBlock = 64;           // RTC memory, 4-byte blocks
 constexpr uint32_t kRestartMarkBlock = 72;
 constexpr size_t kRtcBytes = 20;                  // 16 of the blob header + 4
+
+// An RtcStorage outside the project's range silently has capacity 0
+static_assert(hakit::esp::isProjectRtcRange(kSafeModeBlock, kRtcBytes), "crash counter: not a project RTC range");
+static_assert(hakit::esp::isProjectRtcRange(kRestartMarkBlock, kRtcBytes), "restart mark: not a project RTC range");
+static_assert(kSafeModeBlock + kRtcBytes / 4 <= kRestartMarkBlock, "the RTC ranges overlap");
 
 // True: start in the safe mode. An unusable record (another kind of blob, a damaged one) is
 // erased first: the counter swallows a failed write, so it would silently disable the safe mode

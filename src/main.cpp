@@ -77,6 +77,11 @@ static bool sensorReady = false;
 static SoftwareSerial pmSerial(IKEA_VKG_RX_PIN, IKEA_VKG_TX_PIN);
 static bool restartPending = false;
 static uint32_t restartRequestedMs = 0;
+
+// A panic, abort or failed assert restarts as "software", which would clear the crash count. This
+// leaves a mark for restartReason(). Only in this file: from lib/ it would silently not be linked
+HAKIT_CRASH_MARK_CALLBACK();
+
 // One restart may cure the sensor; loop() blinks first, with WiFi and OTA still running
 static void handleSensorError(SensorErrorSource source, int code) {
     Serial.printf("%s error code : %d\n", source == SensorErrorSource::Sensor ? "BME680" : "BSEC", code);
@@ -165,7 +170,7 @@ static void setupOta() {
 
 void setup() {
     Serial.begin(115200);
-    const char* reason = hakit::esp::restartReason();
+    const char* reason = hakit::esp::restartReason();   // on every boot, safe mode too: uses up the crash mark
     Serial.printf("\n%s %s, restart reason %s\n", HAKIT_SLUG, HAKIT_FW_VERSION, reason);
     const bool safe = boot_guard::begin(safeMode, safeModeRtc, reason, millis());
 
