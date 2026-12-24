@@ -1,5 +1,6 @@
 #include <unity.h>
 
+#include <hakit/crash_mark.h>
 #include <hakit/testing/fake_storage.h>
 
 #include "boot_guard.h"
@@ -89,10 +90,23 @@ void test_restart_mark_is_written_only_on_a_change() {
 }
 
 void test_rtc_ranges_do_not_overlap() {
-    TEST_ASSERT_TRUE(boot_guard::kSafeModeBlock >= 32);
+    TEST_ASSERT_TRUE(hakit::esp::isProjectRtcRange(boot_guard::kSafeModeBlock, boot_guard::kRtcBytes));
+    TEST_ASSERT_TRUE(hakit::esp::isProjectRtcRange(boot_guard::kRestartMarkBlock, boot_guard::kRtcBytes));
     TEST_ASSERT_TRUE(boot_guard::kSafeModeBlock + boot_guard::kRtcBytes / 4 <= boot_guard::kRestartMarkBlock);
-    TEST_ASSERT_TRUE(boot_guard::kRestartMarkBlock + boot_guard::kRtcBytes / 4 <= 128);
     TEST_ASSERT_TRUE(boot_guard::kRtcBytes >= hakit::SafeModeCounter::kStorageBytes);
+}
+
+// A panic restarts as "software"; the crash mark turns it into "exception" (main.cpp:
+// HAKIT_CRASH_MARK_CALLBACK and restartReason())
+void test_three_panics_enter_safe_mode_and_ota_restarts_do_not() {
+    FakeRtc rtc(20), mark(hakit::kCrashMarkBytes);
+    const uint32_t panic = 254;
+    for (int i = 0; i < 3; ++i) {
+        TEST_ASSERT_TRUE(hakit::markCrash(mark, panic));
+        TEST_ASSERT_EQUAL(i == 2, boot(rtc, hakit::consumeCrashMark(mark, "software")));
+    }
+    // The mark is used up in the safe mode too: the clean restart after it is no crash
+    for (int i = 0; i < 3; ++i) TEST_ASSERT_FALSE(boot(rtc, hakit::consumeCrashMark(mark, "software")));
 }
 
 int main() {
@@ -107,5 +121,6 @@ int main() {
     RUN_TEST(test_restart_mark_survives_a_restart);
     RUN_TEST(test_restart_mark_is_written_only_on_a_change);
     RUN_TEST(test_rtc_ranges_do_not_overlap);
+    RUN_TEST(test_three_panics_enter_safe_mode_and_ota_restarts_do_not);
     return UNITY_END();
 }
