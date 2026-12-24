@@ -6,6 +6,7 @@
 #include "def.h"
 #include "ha_discovery.h"
 #include "ikea_vkg.h"
+#include "publish_filter.h"
 #include "sensor_guard.h"
 
 /* Configure the BSEC library with information about the sensor
@@ -72,9 +73,11 @@ uint8_t dig_input_1_state = HIGH, dig_input_2_state = HIGH;
 // Set when Home Assistant comes online, discovery is (re)published from loop()
 // because publishing inside the MQTT callback would overwrite its buffer
 bool discoveryPending = false;
-// Publish all states right away instead of waiting for the interval,
-// so freshly discovered entities get values right away
-bool forceDataPublish = true;
+uint32_t discoveryRequestMs = 0, discoveryDelay = 0;
+// Publish all states once after discovery, even if they have not changed,
+// so freshly discovered entities get values
+bool forceDataPublish = false;
+uint32_t lastDiscoveryMs = 0;
 
 // Marks in RTC memory that the restart on a sensor error was already used.
 // The offset is in 4-byte blocks, the first 32 blocks are used by OTA
@@ -103,6 +106,7 @@ void updateBsecState(void);
 void saveBsecState(void);
 #if DIGITAL_INPUTS_ENABLED
 void read_publish_inputs(void);
+static void publish_inputs(bool force);
 #endif
 uint8_t reconnect(void);
 void publish_data(void);
@@ -173,7 +177,7 @@ void loop(void)
     uint8_t connectedToServer = mqttClient.loop();
 
     // Home Assistant restarted: announce the device again
-    if (connectedToServer && discoveryPending)
+    if (connectedToServer && discoveryPending && millis() - discoveryRequestMs >= discoveryDelay)
     {
         discoveryPending = false;
         publish_discovery();
@@ -197,8 +201,6 @@ void loop(void)
         Serial.println(output);
         bsecDataValid = true;
         lastBsecDataMs = millis();
-        if (sensorGuard.hasError())
-            forceDataPublish = true; // recovered, report it right away
         if (sensorGuard.onSample(lastBsecDataMs))
         {
             uint32_t restartMark = 0;
@@ -312,8 +314,6 @@ void handleSensorError(const char *source, int code)
 {
     Serial.printf("%s error code : %d\n", source, code);
     const bool restart = sensorGuard.onError(source, code);
-    // Report the error without waiting for the publish interval
-    forceDataPublish = true;
     if (!restart)
     {
         Serial.println("Restart did not help, working without BME680");
@@ -454,13 +454,13 @@ void read_publish_inputs()
 
     if (debounceInput(DIG_INPUT_1_PIN, dig_input_1_state, last_raw_1, last_change_1))
     {
-        mqttClient.publish(DEFAULT_TOPIC "dig_input_1", dig_input_1_state ? "1" : "0");
+        publish_inputs(false);
         Serial.println("dig_input_1_state changed: " + String(dig_input_1_state));
     }
 
     if (debounceInput(DIG_INPUT_2_PIN, dig_input_2_state, last_raw_2, last_change_2))
     {
-        mqttClient.publish(DEFAULT_TOPIC "dig_input_2", dig_input_2_state ? "1" : "0");
+        publish_inputs(false);
         Serial.println("dig_input_2_state changed: " + String(dig_input_2_state));
     }
 }
@@ -502,6 +502,9 @@ void mqtt_callback(char *topic, uint8_t *payload, unsigned int length)
     {
         Serial.println("Home Assistant is online, discovery will be republished");
         discoveryPending = true;
+        // Recommended by Home Assistant, to not load the broker with all devices at once
+        discoveryRequestMs = millis();
+        discoveryDelay = random(DISCOVERY_MAX_DELAY);
     }
 }
 
@@ -542,76 +545,112 @@ bool publish_discovery(void)
 
     Serial.printf("Discovery published (%u bytes)\n", length);
     forceDataPublish = true;
+    lastDiscoveryMs = millis();
     return true;
 }
 
 /**
- * @brief Publish a float value, skipping NaN/Inf (failed or not ready readings)
+ * @brief Publish a value if it has changed enough or its heartbeat is due.
+ * NaN/Inf (failed or not ready readings) are skipped.
  */
-static void publish_float(const char *topic, float value, const char *format = "%0.2f")
+static void publish_value(PublishFilter &filter, const char *topic, float value, bool force,
+                          const char *format = "%0.2f")
 {
     if (isnan(value) || isinf(value))
         return;
+    const uint32_t now = millis();
+    if (!force && !filter.isDue(value, now))
+        return;
     char buff[20];
     snprintf(buff, sizeof(buff), format, value);
-    mqttClient.publish(topic, buff);
+    if (mqttClient.publish(topic, buff))
+        filter.markPublished(value, now);
 }
 
+#if DIGITAL_INPUTS_ENABLED
+static void publish_inputs(bool force)
+{
+    static PublishFilter input1(1, MQTT_HEARTBEAT_INTERVAL), input2(1, MQTT_HEARTBEAT_INTERVAL);
+    publish_value(input1, DEFAULT_TOPIC "dig_input_1", dig_input_1_state, force, "%.0f");
+    publish_value(input2, DEFAULT_TOPIC "dig_input_2", dig_input_2_state, force, "%.0f");
+}
+#endif
+
 /**
- * @brief Publish data to server
+ * @brief Publish the values that have changed, and every value at least
+ * once per MQTT_HEARTBEAT_INTERVAL
  */
 void publish_data(void)
 {
-    static uint32_t lastPublishedTimeStamp;
-    static char buff[20];
+    static uint32_t lastCheckMs = 0;
+    static PublishFilter temperature(MIN_CHANGE_TEMPERATURE, MQTT_HEARTBEAT_INTERVAL);
+    static PublishFilter humidity(MIN_CHANGE_HUMIDITY, MQTT_HEARTBEAT_INTERVAL);
+    static PublishFilter pressure(MIN_CHANGE_PRESSURE, MQTT_HEARTBEAT_INTERVAL);
+    static PublishFilter iaqAccuracy(1, MQTT_HEARTBEAT_INTERVAL);
+    static PublishFilter iaq(MIN_CHANGE_IAQ, MQTT_HEARTBEAT_INTERVAL);
+    static PublishFilter co2(MIN_CHANGE_CO2, MQTT_HEARTBEAT_INTERVAL);
+    static PublishFilter voc(MIN_CHANGE_VOC, MQTT_HEARTBEAT_INTERVAL);
+    static PublishFilter pm25(MIN_CHANGE_PM25, MQTT_HEARTBEAT_INTERVAL);
+    static PublishFilter rssi(MIN_CHANGE_RSSI, MQTT_HEARTBEAT_INTERVAL);
+    // Not compared by value, only the heartbeat is used
+    static PublishFilter heartbeat(1, MQTT_HEARTBEAT_INTERVAL);
+    static PublishFilter statusHeartbeat(1, MQTT_HEARTBEAT_INTERVAL);
+    static char lastStatus[32] = "";
 
-    if (forceDataPublish || millis() - lastPublishedTimeStamp >= MQTT_PUBLISH_INTERVAL)
-    {
+    const uint32_t now = millis();
+    // Home Assistant needs some time to subscribe to the state topics after discovery
+    const bool force = forceDataPublish && now - lastDiscoveryMs >= STATES_AFTER_DISCOVERY_DELAY;
+    if (!force && now - lastCheckMs < MQTT_CHECK_INTERVAL)
+        return;
+    lastCheckMs = now;
+    if (force)
         forceDataPublish = false;
-        mqttClient.publish(MQTT_AVAILABILITY_TOPIC, MQTT_AVAILABILITY_MESSAGE, true);
+
+    if (force || heartbeat.isDue(0, now))
+    {
         // Plain integer seconds, HA "duration" sensor.
         // 64-bit clock, because millis() wraps after 49.7 days
+        char buff[20];
         snprintf(buff, sizeof(buff), "%lu", (unsigned long)(micros64() / 1000000ULL));
-        mqttClient.publish(MQTT_UPTIME_TOPIC, buff);
-        snprintf(buff, sizeof(buff), "%d", (int)WiFi.RSSI());
-        mqttClient.publish(MQTT_RSSI_TOPIC, buff);
-
-        // Skip BME680 values before the first sample and if the sensor stalled
-        const bool bsecDataFresh = bsecDataValid && millis() - lastBsecDataMs < BSEC_STALE_TIMEOUT;
-        mqttClient.publish(MQTT_BME680_STATUS_TOPIC, sensorGuard.status(bsecDataFresh));
-        if (bsecDataFresh)
-        {
-            publish_float(DEFAULT_TOPIC "temperature", iaqSensor.temperature);
-            publish_float(DEFAULT_TOPIC "humidity", iaqSensor.humidity);
-            if (iaqSensor.pressure > 0)
-                publish_float(DEFAULT_TOPIC "pressure", iaqSensor.pressure / 100.0F);
-
-            snprintf(buff, sizeof(buff), "%u", (unsigned)iaqSensor.staticIaqAccuracy);
-            mqttClient.publish(DEFAULT_TOPIC "iaqAccuracy", buff);
-            // With accuracy 0 BSEC is still stabilizing (or had a timing violation) and
-            // reports default values (IAQ 25/50, CO2 500 ppm...), which are not real readings
-            if (iaqSensor.staticIaqAccuracy > 0)
-            {
-                publish_float(DEFAULT_TOPIC "iaq", iaqSensor.staticIaq);
-                publish_float(DEFAULT_TOPIC "co2Equivalent", iaqSensor.co2Equivalent);
-                publish_float(DEFAULT_TOPIC "breathVocEquivalent", iaqSensor.breathVocEquivalent);
-            }
-        }
-
-        // Skip PM2.5 before the first full averaging window and if the sensor went silent
-        if (state.valid && millis() - state.lastFrameMs < PM25_STALE_TIMEOUT)
-        {
-            snprintf(buff, sizeof(buff), "%u", state.avgPM25);
-            mqttClient.publish(DEFAULT_TOPIC "pm25", buff);
-        }
-#if DIGITAL_INPUTS_ENABLED
-        // Publish the state of the digital inputs to ensure that the server
-        // knows the current state of the inputs
-        mqttClient.publish(DEFAULT_TOPIC "dig_input_1", dig_input_1_state ? "1" : "0");
-        mqttClient.publish(DEFAULT_TOPIC "dig_input_2", dig_input_2_state ? "1" : "0");
-#endif
-
-        lastPublishedTimeStamp = millis();
-        Serial.println("Data were sent");
+        if (mqttClient.publish(MQTT_AVAILABILITY_TOPIC, MQTT_AVAILABILITY_MESSAGE, true) &&
+            mqttClient.publish(MQTT_UPTIME_TOPIC, buff))
+            heartbeat.markPublished(0, now);
     }
+    publish_value(rssi, MQTT_RSSI_TOPIC, WiFi.RSSI(), force, "%.0f");
+
+    const bool bsecDataFresh = bsecDataValid && now - lastBsecDataMs < BSEC_STALE_TIMEOUT;
+    const char *status = sensorGuard.status(bsecDataFresh);
+    if ((force || strcmp(status, lastStatus) != 0 || statusHeartbeat.isDue(0, now)) &&
+        mqttClient.publish(MQTT_BME680_STATUS_TOPIC, status))
+    {
+        strlcpy(lastStatus, status, sizeof(lastStatus));
+        statusHeartbeat.markPublished(0, now);
+    }
+
+    // Skip BME680 values before the first sample and if the sensor stalled
+    if (bsecDataFresh)
+    {
+        publish_value(temperature, DEFAULT_TOPIC "temperature", iaqSensor.temperature, force);
+        publish_value(humidity, DEFAULT_TOPIC "humidity", iaqSensor.humidity, force);
+        if (iaqSensor.pressure > 0)
+            publish_value(pressure, DEFAULT_TOPIC "pressure", iaqSensor.pressure / 100.0F, force);
+
+        publish_value(iaqAccuracy, DEFAULT_TOPIC "iaqAccuracy", iaqSensor.staticIaqAccuracy, force, "%.0f");
+        // With accuracy 0 BSEC is still stabilizing (or had a timing violation) and
+        // reports default values (IAQ 25/50, CO2 500 ppm...), which are not real readings
+        if (iaqSensor.staticIaqAccuracy > 0)
+        {
+            publish_value(iaq, DEFAULT_TOPIC "iaq", iaqSensor.staticIaq, force);
+            publish_value(co2, DEFAULT_TOPIC "co2Equivalent", iaqSensor.co2Equivalent, force);
+            publish_value(voc, DEFAULT_TOPIC "breathVocEquivalent", iaqSensor.breathVocEquivalent, force);
+        }
+    }
+
+    // Skip PM2.5 before the first full averaging window and if the sensor went silent
+    if (state.valid && now - state.lastFrameMs < PM25_STALE_TIMEOUT)
+        publish_value(pm25, DEFAULT_TOPIC "pm25", state.avgPM25, force, "%.0f");
+
+#if DIGITAL_INPUTS_ENABLED
+    publish_inputs(force);
+#endif
 }
