@@ -6,6 +6,7 @@
 #include "def.h"
 #include "ha_discovery.h"
 #include "ikea_vkg.h"
+#include "sensor_guard.h"
 
 /* Configure the BSEC library with information about the sensor
     18v/33v = Voltage at Vdd. 1.8V or 3.3V
@@ -38,6 +39,16 @@ const uint8_t bsec_config_iaq[] = {
 #include "config/generic_33v_3s_4d/bsec_iaq.txt"
 };
 
+// Mandatory settings: without them the device would be unreachable
+// or would accept OTA updates with an empty password
+#define SETUP_HINT " is empty, set it in platformio_override.ini (see platformio_override.ini.example)"
+static_assert(sizeof(WIFI_SSID) > 1, "WIFI_SSID" SETUP_HINT);
+static_assert(sizeof(MQTT_SERVER) > 1, "MQTT_SERVER" SETUP_HINT);
+static_assert(MQTT_SERVER_PORT > 0, "MQTT_SERVER_PORT" SETUP_HINT);
+static_assert(sizeof(HOSTNAME) > 1, "HOSTNAME" SETUP_HINT);
+static_assert(sizeof(OTA_HOSTNAME) > 1, "OTA_HOSTNAME" SETUP_HINT);
+static_assert(sizeof(OTA_PASSWORD) > 1, "OTA_PASSWORD" SETUP_HINT);
+
 const char ssid[] = WIFI_SSID;
 const char pass[] = WIFI_PASSWD;
 
@@ -53,22 +64,46 @@ static_assert(BSEC_MAX_STATE_BLOB_SIZE < 0xFF, "State size must fit the EEPROM m
 
 String output;
 
+#if DIGITAL_INPUTS_ENABLED
 // Debounced states of the digital inputs (pulled up, so idle state is HIGH)
 uint8_t dig_input_1_state = HIGH, dig_input_2_state = HIGH;
+#endif
 
 // Set when Home Assistant comes online, discovery is (re)published from loop()
 // because publishing inside the MQTT callback would overwrite its buffer
 bool discoveryPending = false;
-// Publish all states on the next sample instead of waiting for the interval,
+// Publish all states right away instead of waiting for the interval,
 // so freshly discovered entities get values right away
 bool forceDataPublish = true;
 
+// Marks in RTC memory that the restart on a sensor error was already used.
+// The offset is in 4-byte blocks, the first 32 blocks are used by OTA
+#define RTC_RESTART_MARK        0x42534543UL
+#define RTC_RESTART_MARK_OFFSET 64
+
+SensorGuard sensorGuard(SENSOR_STABLE_TIME);
+// False if the BME680 initialization failed, the sensor is not used then
+bool sensorReady = false;
+
+// millis() of the last BSEC sample, to detect a stalled sensor
+bool bsecDataValid = false;
+uint32_t lastBsecDataMs = 0;
+
+// Set once a calibration state exists in EEPROM (restored or saved)
+bool bsecStateStored = false;
+uint32_t lastBsecSaveMs = 0;
+
 // Helper functions declarations
-void checkIaqSensorStatus(void);
+bool initSensor(void);
+bool checkIaqSensorStatus(void);
+void handleSensorError(const char *source, int code);
 void errLeds(void);
 void loadBsecState(void);
 void updateBsecState(void);
+void saveBsecState(void);
+#if DIGITAL_INPUTS_ENABLED
 void read_publish_inputs(void);
+#endif
 uint8_t reconnect(void);
 void publish_data(void);
 bool publish_discovery(void);
@@ -82,39 +117,12 @@ void setup(void)
     Wire.begin(SDA_PIN, SCL_PIN);
 
     pinMode(LED_BUILTIN, OUTPUT);
+#if DIGITAL_INPUTS_ENABLED
     pinMode(DIG_INPUT_1_PIN, INPUT_PULLUP);
     pinMode(DIG_INPUT_2_PIN, INPUT_PULLUP);
+#endif
 
-    iaqSensor.begin(BME68X_I2C_ADDR_HIGH, Wire);
-    output = "\nBSEC library version " + String(iaqSensor.version.major) + "." +
-             String(iaqSensor.version.minor) + "." + String(iaqSensor.version.major_bugfix) +
-             "." + String(iaqSensor.version.minor_bugfix);
-    Serial.println(output);
-    checkIaqSensorStatus();
-
-    iaqSensor.setConfig(bsec_config_iaq);
-    checkIaqSensorStatus();
-
-    // Restore the calibration so IAQ accuracy does not restart from 0 after reboot
-    EEPROM.begin(BSEC_MAX_STATE_BLOB_SIZE + 1);
-    loadBsecState();
-
-    bsec_virtual_sensor_t sensorList[10] = {
-        BSEC_OUTPUT_RAW_TEMPERATURE,
-        BSEC_OUTPUT_RAW_PRESSURE,
-        BSEC_OUTPUT_RAW_HUMIDITY,
-        BSEC_OUTPUT_RAW_GAS,
-        BSEC_OUTPUT_IAQ,
-        BSEC_OUTPUT_STATIC_IAQ,
-        BSEC_OUTPUT_CO2_EQUIVALENT,
-        BSEC_OUTPUT_BREATH_VOC_EQUIVALENT,
-        BSEC_OUTPUT_SENSOR_HEAT_COMPENSATED_TEMPERATURE,
-        BSEC_OUTPUT_SENSOR_HEAT_COMPENSATED_HUMIDITY,
-    };
-
-    iaqSensor.updateSubscription(sensorList, 10, BSEC_SAMPLE_RATE_LP);
-    checkIaqSensorStatus();
-
+    // Network and OTA go before the sensor, so they work even if the sensor fails
     WiFi.mode(WIFI_STA);
     // Hostname must be set before WiFi.begin(), otherwise it is not applied
     WiFi.hostname(HOSTNAME);
@@ -124,10 +132,20 @@ void setup(void)
     ArduinoOTA.setHostname(OTA_HOSTNAME);
     ArduinoOTA.setPassword(OTA_PASSWORD);
     ArduinoOTA.begin();
+    // Keep the calibration learned since the last periodic save
+    ArduinoOTA.onStart([]()
+                       { if (iaqSensor.iaqAccuracy >= 3) saveBsecState(); });
     ArduinoOTA.onProgress([](uint16_t progress, uint16_t total)
                           { digitalWrite(LED_BUILTIN, !digitalRead(LED_BUILTIN)); });
     ArduinoOTA.onEnd([]()
                      { digitalWrite(LED_BUILTIN, 1); });
+
+    uint32_t restartMark = 0;
+    ESP.rtcUserMemoryRead(RTC_RESTART_MARK_OFFSET, &restartMark, sizeof(restartMark));
+    sensorGuard.begin(restartMark == RTC_RESTART_MARK);
+
+    EEPROM.begin(BSEC_MAX_STATE_BLOB_SIZE + 1);
+    sensorReady = initSensor();
 
     // Make sure that status led is off
     digitalWrite(LED_BUILTIN, HIGH);
@@ -136,6 +154,10 @@ void setup(void)
     // Connection itself is established in loop() once WiFi is up
     mqttClient.setServer(MQTT_SERVER, MQTT_SERVER_PORT);
     mqttClient.setCallback(mqtt_callback);
+    // connect() blocks, the default timeouts (5 s TCP + 15 s MQTT) would
+    // break the BSEC sampling timing while the broker is down
+    espClient.setTimeout(MQTT_TCP_TIMEOUT);
+    mqttClient.setSocketTimeout(MQTT_RESPONSE_TIMEOUT);
 
     // Print the header
     output = "Timestamp [ms], raw temperature [°C], pressure [hPa], raw relative humidity [%], gas [Ohm], IAQ, IAQ accuracy, temperature [°C], relative humidity [%], Static IAQ, CO2 equivalent, breath VOC equivalent";
@@ -158,7 +180,7 @@ void loop(void)
         connectedToServer = mqttClient.connected();
     }
 
-    if (iaqSensor.run())
+    if (sensorReady && iaqSensor.run())
     { // If new data is available
         output = String(millis());
         output += ", " + String(iaqSensor.rawTemperature);
@@ -173,16 +195,26 @@ void loop(void)
         output += ", " + String(iaqSensor.co2Equivalent);
         output += ", " + String(iaqSensor.breathVocEquivalent);
         Serial.println(output);
-        updateBsecState();
-        if (connectedToServer)
+        bsecDataValid = true;
+        lastBsecDataMs = millis();
+        if (sensorGuard.hasError())
+            forceDataPublish = true; // recovered, report it right away
+        if (sensorGuard.onSample(lastBsecDataMs))
         {
-            publish_data();
+            uint32_t restartMark = 0;
+            ESP.rtcUserMemoryWrite(RTC_RESTART_MARK_OFFSET, &restartMark, sizeof(restartMark));
         }
+        updateBsecState();
     }
-    else
+    else if (sensorReady)
     {
         checkIaqSensorStatus();
     }
+
+    // Not tied to new BSEC data: PM2.5, inputs and diagnostics
+    // must be published even if the BME680 is stalled
+    if (connectedToServer)
+        publish_data();
 
     // Reconnect is throttled: connect() blocks, and long blocking
     // breaks the BSEC sampling timing
@@ -190,17 +222,62 @@ void loop(void)
     if (!connectedToServer && WiFi.status() == WL_CONNECTED &&
         (lastReconnectAttempt == 0 || millis() - lastReconnectAttempt >= RECONNECT_DELAY))
     {
-        lastReconnectAttempt = millis();
         reconnect();
+        // Count the delay from the end of the blocking attempt
+        lastReconnectAttempt = millis();
     }
 
+#if DIGITAL_INPUTS_ENABLED
     read_publish_inputs();
+#endif
 
     yield();
 }
 
 // Helper function definitions
-void checkIaqSensorStatus(void)
+/**
+ * @brief Initialize the BME680 and BSEC.
+ * @return false if the sensor can't be used
+ */
+bool initSensor(void)
+{
+    iaqSensor.begin(BME68X_I2C_ADDR_HIGH, Wire);
+    output = "\nBSEC library version " + String(iaqSensor.version.major) + "." +
+             String(iaqSensor.version.minor) + "." + String(iaqSensor.version.major_bugfix) +
+             "." + String(iaqSensor.version.minor_bugfix);
+    Serial.println(output);
+    if (!checkIaqSensorStatus())
+        return false;
+
+    iaqSensor.setConfig(bsec_config_iaq);
+    if (!checkIaqSensorStatus())
+        return false;
+
+    // Restore the calibration so IAQ accuracy does not restart from 0 after reboot
+    loadBsecState();
+
+    bsec_virtual_sensor_t sensorList[10] = {
+        BSEC_OUTPUT_RAW_TEMPERATURE,
+        BSEC_OUTPUT_RAW_PRESSURE,
+        BSEC_OUTPUT_RAW_HUMIDITY,
+        BSEC_OUTPUT_RAW_GAS,
+        BSEC_OUTPUT_IAQ,
+        BSEC_OUTPUT_STATIC_IAQ,
+        BSEC_OUTPUT_CO2_EQUIVALENT,
+        BSEC_OUTPUT_BREATH_VOC_EQUIVALENT,
+        BSEC_OUTPUT_SENSOR_HEAT_COMPENSATED_TEMPERATURE,
+        BSEC_OUTPUT_SENSOR_HEAT_COMPENSATED_HUMIDITY,
+    };
+
+    iaqSensor.updateSubscription(sensorList, 10, BSEC_SAMPLE_RATE_LP);
+    return checkIaqSensorStatus();
+}
+
+/**
+ * @brief Report changes of the sensor statuses and handle errors.
+ * @return false if there is an error
+ */
+bool checkIaqSensorStatus(void)
 {
     // Statuses persist between run() calls, so report only changes
     // to avoid flooding the serial port on every loop iteration
@@ -211,29 +288,45 @@ void checkIaqSensorStatus(void)
     {
         lastBsecStatus = iaqSensor.bsecStatus;
         if (iaqSensor.bsecStatus < BSEC_OK)
-        {
-            Serial.println("BSEC error code : " + String(iaqSensor.bsecStatus));
-            errLeds();
-        }
+            handleSensorError("BSEC", iaqSensor.bsecStatus);
         else if (iaqSensor.bsecStatus > BSEC_OK)
-        {
             Serial.println("BSEC warning code : " + String(iaqSensor.bsecStatus));
-        }
     }
 
     if (iaqSensor.bme68xStatus != lastBme68xStatus)
     {
         lastBme68xStatus = iaqSensor.bme68xStatus;
         if (iaqSensor.bme68xStatus < BME68X_OK)
-        {
-            Serial.println("BME68X error code : " + String(iaqSensor.bme68xStatus));
-            errLeds();
-        }
+            handleSensorError("BME68X", iaqSensor.bme68xStatus);
         else if (iaqSensor.bme68xStatus > BME68X_OK)
-        {
             Serial.println("BME68X warning code : " + String(iaqSensor.bme68xStatus));
-        }
     }
+
+    return iaqSensor.bsecStatus >= BSEC_OK && iaqSensor.bme68xStatus >= BME68X_OK;
+}
+
+/**
+ * @brief Restart once, if it did not help keep working without the sensor.
+ */
+void handleSensorError(const char *source, int code)
+{
+    Serial.printf("%s error code : %d\n", source, code);
+    const bool restart = sensorGuard.onError(source, code);
+    // Report the error without waiting for the publish interval
+    forceDataPublish = true;
+    if (!restart)
+    {
+        Serial.println("Restart did not help, working without BME680");
+        return;
+    }
+
+    // RTC memory survives the restart, but not a power loss
+    uint32_t restartMark = RTC_RESTART_MARK;
+    ESP.rtcUserMemoryWrite(RTC_RESTART_MARK_OFFSET, &restartMark, sizeof(restartMark));
+    // Keep the calibration, unless BSEC itself has failed
+    if (iaqSensor.bsecStatus >= BSEC_OK && iaqSensor.iaqAccuracy >= 3)
+        saveBsecState();
+    errLeds();
 }
 
 /**
@@ -262,24 +355,34 @@ void loadBsecState(void)
         iaqSensor.bsecStatus = BSEC_OK;
         return;
     }
+    // The stored state is good, so the next save is due in BSEC_STATE_SAVE_PERIOD:
+    // saving right after every boot would wear the flash in a reboot loop
+    bsecStateStored = true;
+    lastBsecSaveMs = millis();
     Serial.println("BSEC state restored from EEPROM");
 }
 
 /**
- * @brief Save BSEC calibration state to EEPROM.
- * The first save happens as soon as the calibration is complete (accuracy 3),
+ * @brief Save BSEC calibration state to EEPROM when it is due.
+ * Only a complete calibration (accuracy 3) is saved, so a good stored state is
+ * never replaced by a worse one. If nothing is stored yet it is saved at once,
  * then every BSEC_STATE_SAVE_PERIOD to limit flash wear.
  */
 void updateBsecState(void)
 {
-    static bool savedOnce = false;
-    static uint32_t lastSaveTime = 0;
-
-    const bool firstSave = !savedOnce && iaqSensor.iaqAccuracy >= 3;
-    const bool periodicSave = savedOnce && millis() - lastSaveTime >= BSEC_STATE_SAVE_PERIOD;
-    if (!firstSave && !periodicSave)
+    if (iaqSensor.iaqAccuracy < 3)
+        return;
+    if (bsecStateStored && millis() - lastBsecSaveMs < BSEC_STATE_SAVE_PERIOD)
         return;
 
+    saveBsecState();
+}
+
+/**
+ * @brief Write the current BSEC calibration state to EEPROM.
+ */
+void saveBsecState(void)
+{
     iaqSensor.getState(bsecState);
     if (iaqSensor.bsecStatus != BSEC_OK)
     {
@@ -292,17 +395,19 @@ void updateBsecState(void)
     for (uint16_t i = 0; i < BSEC_MAX_STATE_BLOB_SIZE; i++)
         EEPROM.write(i + 1, bsecState[i]);
     EEPROM.write(0, BSEC_MAX_STATE_BLOB_SIZE);
-    EEPROM.commit();
 
-    savedOnce = true;
-    lastSaveTime = millis();
-    Serial.println("BSEC state saved to EEPROM");
+    // Updated even if the commit fails, to not retry the flash write on every sample
+    bsecStateStored = true;
+    lastBsecSaveMs = millis();
+    if (EEPROM.commit())
+        Serial.println("BSEC state saved to EEPROM");
+    else
+        Serial.println("Failed to write BSEC state to EEPROM");
 }
 
 /**
  * @brief Blink the status LED for a while and restart the device.
- * Restarting (instead of halting forever) lets the station recover from
- * transient sensor failures and keeps it reachable for OTA updates.
+ * Lets the station recover from transient sensor failures, see handleSensorError().
  */
 void errLeds(void)
 {
@@ -311,11 +416,13 @@ void errLeds(void)
     while (millis() - start < ERROR_RESTART_DELAY)
     {
         digitalWrite(LED_BUILTIN, !digitalRead(LED_BUILTIN));
+        ArduinoOTA.handle();
         delay(100);
     }
     ESP.restart();
 }
 
+#if DIGITAL_INPUTS_ENABLED
 /**
  * @brief Debounce a digital input.
  * The state is accepted only after the raw reading has stayed unchanged
@@ -357,6 +464,8 @@ void read_publish_inputs()
         Serial.println("dig_input_2_state changed: " + String(dig_input_2_state));
     }
 }
+
+#endif // DIGITAL_INPUTS_ENABLED
 
 /**
  * @brief Connecting to MQTT server
@@ -460,27 +569,33 @@ void publish_data(void)
     {
         forceDataPublish = false;
         mqttClient.publish(MQTT_AVAILABILITY_TOPIC, MQTT_AVAILABILITY_MESSAGE, true);
-        // Plain integer seconds, HA "duration" sensor
-        snprintf(buff, sizeof(buff), "%lu", millis() / 1000UL);
+        // Plain integer seconds, HA "duration" sensor.
+        // 64-bit clock, because millis() wraps after 49.7 days
+        snprintf(buff, sizeof(buff), "%lu", (unsigned long)(micros64() / 1000000ULL));
         mqttClient.publish(MQTT_UPTIME_TOPIC, buff);
         snprintf(buff, sizeof(buff), "%d", (int)WiFi.RSSI());
         mqttClient.publish(MQTT_RSSI_TOPIC, buff);
 
-        // Called only after iaqSensor.run() returned new data, so these are fresh
-        publish_float(DEFAULT_TOPIC "temperature", iaqSensor.temperature);
-        publish_float(DEFAULT_TOPIC "humidity", iaqSensor.humidity);
-        if (iaqSensor.pressure > 0)
-            publish_float(DEFAULT_TOPIC "pressure", iaqSensor.pressure / 100.0F);
-
-        snprintf(buff, sizeof(buff), "%u", (unsigned)iaqSensor.staticIaqAccuracy);
-        mqttClient.publish(DEFAULT_TOPIC "iaqAccuracy", buff);
-        // With accuracy 0 BSEC is still stabilizing (or had a timing violation) and
-        // reports default values (IAQ 25/50, CO2 500 ppm...), which are not real readings
-        if (iaqSensor.staticIaqAccuracy > 0)
+        // Skip BME680 values before the first sample and if the sensor stalled
+        const bool bsecDataFresh = bsecDataValid && millis() - lastBsecDataMs < BSEC_STALE_TIMEOUT;
+        mqttClient.publish(MQTT_BME680_STATUS_TOPIC, sensorGuard.status(bsecDataFresh));
+        if (bsecDataFresh)
         {
-            publish_float(DEFAULT_TOPIC "iaq", iaqSensor.staticIaq);
-            publish_float(DEFAULT_TOPIC "co2Equivalent", iaqSensor.co2Equivalent);
-            publish_float(DEFAULT_TOPIC "breathVocEquivalent", iaqSensor.breathVocEquivalent);
+            publish_float(DEFAULT_TOPIC "temperature", iaqSensor.temperature);
+            publish_float(DEFAULT_TOPIC "humidity", iaqSensor.humidity);
+            if (iaqSensor.pressure > 0)
+                publish_float(DEFAULT_TOPIC "pressure", iaqSensor.pressure / 100.0F);
+
+            snprintf(buff, sizeof(buff), "%u", (unsigned)iaqSensor.staticIaqAccuracy);
+            mqttClient.publish(DEFAULT_TOPIC "iaqAccuracy", buff);
+            // With accuracy 0 BSEC is still stabilizing (or had a timing violation) and
+            // reports default values (IAQ 25/50, CO2 500 ppm...), which are not real readings
+            if (iaqSensor.staticIaqAccuracy > 0)
+            {
+                publish_float(DEFAULT_TOPIC "iaq", iaqSensor.staticIaq);
+                publish_float(DEFAULT_TOPIC "co2Equivalent", iaqSensor.co2Equivalent);
+                publish_float(DEFAULT_TOPIC "breathVocEquivalent", iaqSensor.breathVocEquivalent);
+            }
         }
 
         // Skip PM2.5 before the first full averaging window and if the sensor went silent
@@ -489,10 +604,12 @@ void publish_data(void)
             snprintf(buff, sizeof(buff), "%u", state.avgPM25);
             mqttClient.publish(DEFAULT_TOPIC "pm25", buff);
         }
+#if DIGITAL_INPUTS_ENABLED
         // Publish the state of the digital inputs to ensure that the server
         // knows the current state of the inputs
         mqttClient.publish(DEFAULT_TOPIC "dig_input_1", dig_input_1_state ? "1" : "0");
         mqttClient.publish(DEFAULT_TOPIC "dig_input_2", dig_input_2_state ? "1" : "0");
+#endif
 
         lastPublishedTimeStamp = millis();
         Serial.println("Data were sent");

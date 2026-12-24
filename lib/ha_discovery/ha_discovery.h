@@ -38,6 +38,16 @@
 #define HA_EXPIRE      ",\"exp_aft\":900"
 
 // clang-format off
+#if DIGITAL_INPUTS_ENABLED
+#define HA_DIGITAL_INPUTS                                                                   \
+        HA_CMP("binary_sensor", "digital_input_1", "Digital Input 1", "dig_input_1")        \
+            ",\"pl_on\":\"1\",\"pl_off\":\"0\",\"ic\":\"mdi:toggle-switch-variant\"},"      \
+        HA_CMP("binary_sensor", "digital_input_2", "Digital Input 2", "dig_input_2")        \
+            ",\"pl_on\":\"1\",\"pl_off\":\"0\",\"ic\":\"mdi:toggle-switch-variant\"},"
+#else
+#define HA_DIGITAL_INPUTS ""
+#endif
+
 #define HA_DISCOVERY_JSON                                                                   \
     "{"                                                                                     \
     "\"dev\":{"                                                                             \
@@ -45,8 +55,7 @@
         "\"name\":\"Air Quality Station\","                                                 \
         "\"mf\":\"SenMorgan (DIY)\","                                                       \
         "\"mdl\":\"Air Quality Station (BME680 + IKEA Vindriktning)\","                     \
-        "\"sw\":\"" FIRMWARE_VERSION "\","                                                  \
-        "\"sa\":\"Kitchen\""                                                                \
+        "\"sw\":\"" FIRMWARE_VERSION "\""                                                   \
     "},"                                                                                    \
     "\"o\":{\"name\":\"air-quality-station\",\"sw\":\"" FIRMWARE_VERSION "\"},"             \
     /* Shared by all components */                                                          \
@@ -77,10 +86,9 @@
         HA_CMP("sensor", "pm2_5", "PM2.5", "pm25")                                          \
             ",\"dev_cla\":\"pm25\",\"unit_of_meas\":\"µg/m³\""                              \
             HA_MEASUREMENT ",\"sug_dsp_prc\":0" HA_EXPIRE ",\"ic\":\"mdi:blur\"},"          \
-        HA_CMP("binary_sensor", "digital_input_1", "Digital Input 1", "dig_input_1")        \
-            ",\"pl_on\":\"1\",\"pl_off\":\"0\",\"ic\":\"mdi:toggle-switch-variant\"},"      \
-        HA_CMP("binary_sensor", "digital_input_2", "Digital Input 2", "dig_input_2")        \
-            ",\"pl_on\":\"1\",\"pl_off\":\"0\",\"ic\":\"mdi:toggle-switch-variant\"},"      \
+        HA_DIGITAL_INPUTS                                                                   \
+        HA_CMP("sensor", "bme680_status", "BME680 Status", "bme680Status")                  \
+            HA_DIAGNOSTIC HA_EXPIRE ",\"ic\":\"mdi:alert-circle-outline\"},"                \
         HA_CMP("sensor", "uptime", "Uptime", "uptime")                                      \
             ",\"dev_cla\":\"duration\",\"unit_of_meas\":\"s\",\"sug_dsp_prc\":0"            \
             HA_DIAGNOSTIC "},"                                                              \

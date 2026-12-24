@@ -1,7 +1,10 @@
 [env:d1_mini-OTA]
+; Replaces upload_flags from platformio.ini completely, so list all flags here
 upload_flags =
-    --port=***
+    --port=8266
     --auth=***
+; TCP port on the PC the device connects back to, if a firewall allows only one
+;    --host_port=***
 
 [env]
 build_flags =
@@ -15,3 +18,5 @@ build_flags =
     '-DMQTT_PASSWORD="***"'
     '-DOTA_HOSTNAME="***"'
     '-DOTA_PASSWORD="***"'
+; Uncomment to enable the two digital inputs (D1, D2)
+;    '-DDIGITAL_INPUTS_ENABLED=1'

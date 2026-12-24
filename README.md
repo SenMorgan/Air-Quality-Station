@@ -1,6 +1,6 @@
 # Air Quality Station
 
-Smart Air Quality Station based on Wemos D1 mini (ESP8266), Bosch BME680 (using BSEC Arduino Library to get IAQ (Indoor Air Quality) and other environmental data) and the PM2.5 sensor from IKEA VINDRIKTNING. Two digital inputs are also exposed.
+Smart Air Quality Station based on Wemos D1 mini (ESP8266), Bosch BME680 (using BSEC Arduino Library to get IAQ (Indoor Air Quality) and other environmental data) and the PM2.5 sensor from IKEA VINDRIKTNING. Two optional digital inputs can also be exposed.
 WiFi and MQTT is used to send data to the Home Assistant.<br>
 The project was created in PlatformIO 04.06.2022
 
@@ -13,16 +13,19 @@ The project was created in PlatformIO 04.06.2022
 ## Build and settings
 1. Install (if you haven't already) [PlatformIO](https://platformio.org/) extension for VS Code.
 2. Create a copy of `platformio_override.ini.example` and rename it to `platformio_override.ini`.
-3. Set your own values in `platformio_override.ini`.
+3. Set your own values in `platformio_override.ini`. The build fails if a mandatory one (WiFi SSID, MQTT server and port, hostnames, OTA password) is empty.
 4. Update hardware and other settings in `lib/defs/def.h` file if needed.
 5. Build and upload the project to your ESP device using PlatformIO.
 
 > `platformio_override.ini` contains your credentials and is ignored by git - never commit it.
 
 ### Notes
+- Digital inputs are disabled by default. Add `'-DDIGITAL_INPUTS_ENABLED=1'` to `build_flags` in `platformio_override.ini` to enable them.
 - BSEC calibration state is saved to EEPROM (flash) when IAQ accuracy reaches 3 and then every 6 hours (`BSEC_STATE_SAVE_PERIOD`), so the calibration survives reboots.
 - On ESP8266 the precompiled BSEC library does not fit into IRAM, so `scripts/bsec_irom.py` moves it to flash during the build.
-- On a sensor error the status LED blinks for 10 seconds and the device restarts.
+- On a BME680 error the status LED blinks for 10 seconds and the device restarts once. If it does not help, the station keeps working without the BME680 and reports the error to `air-quality-station/bme680Status`. Another restart is allowed only after an hour of work without errors or a power cycle.
+- Unit tests run on the PC: `pio test -e native` (needs gcc). To simulate a missing BME680 on the device, build with swapped I2C pins: `'-DSDA_PIN=14' '-DSCL_PIN=12'`.
+- To update over the air use the `d1_mini-OTA` environment. `--auth` in `platformio_override.ini` must match `OTA_PASSWORD`. `upload_flags` in the override replace the ones from `platformio.ini` completely.
 
 ## Wiring (Wemos D1 mini)
 | Signal                       | GPIO | Pin |
@@ -30,8 +33,8 @@ The project was created in PlatformIO 04.06.2022
 | BME680 SDA                   | 12   | D6  |
 | BME680 SCL                   | 14   | D5  |
 | IKEA VINDRIKTNING TX (REST)  | 13   | D7  |
-| Digital input 1 (pull-up)    | 5    | D1  |
-| Digital input 2 (pull-up)    | 4    | D2  |
+| Digital input 1 (optional)   | 5    | D1  |
+| Digital input 2 (optional)   | 4    | D2  |
 
 ## BME680 Sensor
 The BME680 is a low-power gas, pressure, humidity and temperature sensor. The sensor is based on a metal oxide (MOX) gas sensor and an integrated heater. The heater is used to heat up the MOX gas sensor and to desorb VOCs from the sensor surface.
@@ -68,26 +71,27 @@ The payload is defined in `lib/ha_discovery/ha_discovery.h`.
 
 | Entity | State topic | Unit |
 |---|---|---|
-| Temperature | `/air-quality-station/temperature` | °C |
-| Humidity | `/air-quality-station/humidity` | % |
-| Pressure | `/air-quality-station/pressure` | hPa |
-| IAQ (static IAQ) | `/air-quality-station/iaq` | IAQ |
-| IAQ Accuracy | `/air-quality-station/iaqAccuracy` | 0..3 |
-| CO2 equivalent | `/air-quality-station/co2Equivalent` | ppm |
-| Breath VOC equivalent | `/air-quality-station/breathVocEquivalent` | ppm |
-| PM2.5 | `/air-quality-station/pm25` | µg/m³ |
-| Digital Input 1, 2 | `/air-quality-station/dig_input_1`, `dig_input_2` | `1` / `0` |
-| Uptime | `/air-quality-station/uptime` | s |
-| Wi-Fi Signal | `/air-quality-station/rssi` | dBm |
+| Temperature | `air-quality-station/temperature` | °C |
+| Humidity | `air-quality-station/humidity` | % |
+| Pressure | `air-quality-station/pressure` | hPa |
+| IAQ (static IAQ) | `air-quality-station/iaq` | IAQ |
+| IAQ Accuracy | `air-quality-station/iaqAccuracy` | 0..3 |
+| CO2 equivalent | `air-quality-station/co2Equivalent` | ppm |
+| Breath VOC equivalent | `air-quality-station/breathVocEquivalent` | ppm |
+| PM2.5 | `air-quality-station/pm25` | µg/m³ |
+| Digital Input 1, 2 (optional; `1` = open, `0` = pulled to GND) | `air-quality-station/dig_input_1`, `dig_input_2` | `1` / `0` |
+| BME680 Status | `air-quality-station/bme680Status` | `OK` / `No data` / error text |
+| Uptime | `air-quality-station/uptime` | s |
+| Wi-Fi Signal | `air-quality-station/rssi` | dBm |
 
-Availability: `/air-quality-station/availability` (`online` / `offline`, retained, `offline` is the MQTT Last Will).
-Values that are not available (PM2.5 before the first valid frame or when the sensor is silent, IAQ/CO2/VOC
-while BSEC accuracy is 0) are not published at all, instead of sending a placeholder.
+Availability: `air-quality-station/availability` (`online` / `offline`, retained, `offline` is the MQTT Last Will).
+Values that are not available (PM2.5 before the first 5 valid frames or when the sensor is silent,
+BME680 values before the first sample or when the sensor is stalled, IAQ/CO2/VOC while BSEC accuracy is 0) are not published at all, instead of sending a placeholder.
 
 ## Dependencies
 All dependencies will be automatically installed by PlatformIO:
-- BSEC Software Library@^1.8.1492
-- PubSubClient@^2.8
+- BSEC Software Library@1.8.1492
+- PubSubClient@2.8.0
 
 ## Copyright
 Copyright (c) 2022 Sen Morgan. Licensed under the MIT license, see LICENSE.md
