@@ -2,7 +2,7 @@
 #include <string.h>
 #include <unity.h>
 
-#include "station_state.h"
+#include "station_filter.h"
 
 void setUp() {}
 void tearDown() {}
@@ -110,8 +110,106 @@ void test_filter_vector_maps_null_to_nan() {
 }
 
 void test_thresholds() {
-    const float expected[kFilterValues] = {5, INFINITY, 0.1f, 0.2f, 0.1f, 2, 0.5f, 10, 0.02f, 1, 0.5f, 0.5f, 0.5f};
+    const float expected[kFilterValues] = {INFINITY, INFINITY, 0.1f, 0.2f, 0.1f, 2, 0.5f, 10, 0.02f, 1, 0.5f, 0.5f, 0.5f};
     for (size_t i = 0; i < kFilterValues; ++i) TEST_ASSERT_TRUE(expected[i] == kMinChange[i]);
+}
+
+// The filter after a publish of these three values, everything else constant
+struct Published {
+    StationFilter filter;
+    StationValues v = sample();
+    Published(float iaq, float co2, float voc) {
+        set(iaq, co2, voc);
+        float vector[kFilterValues];
+        filterVector(v, vector);
+        filter.markPublished(vector, 0);
+    }
+    void set(float iaq, float co2, float voc) {
+        v.iaq = iaq;
+        v.co2 = co2;
+        v.voc = voc;
+    }
+    bool due(uint32_t now = 15000) const {
+        float vector[kFilterValues];
+        filterVector(v, vector);
+        return filter.isDue(vector, now);
+    }
+};
+
+// One minute on the real device in polluted air
+static const float kMeasured[4][3] = {
+    {211.5f, 2115, 19.465f}, {210.3f, 2103, 18.929f}, {211.5f, 2115, 19.486f}, {210.6f, 2106, 19.075f}};
+
+void test_measured_noise_is_below_the_thresholds() {
+    for (const auto& reference : kMeasured) {
+        Published p(reference[0], reference[1], reference[2]);
+        for (const auto& later : kMeasured) {
+            p.set(later[0], later[1], later[2]);
+            TEST_ASSERT_FALSE(p.due());
+        }
+    }
+}
+
+void test_absolute_thresholds_hold_in_clean_air() {
+    Published p(50, 500, 0.5f);
+    p.set(51.9f, 509, 0.519f);
+    TEST_ASSERT_FALSE(p.due());
+    p.set(50, 500, 0.521f);
+    TEST_ASSERT_TRUE(p.due());
+    p.set(50, 500, 0.479f);
+    TEST_ASSERT_TRUE(p.due());
+    p.set(50, 511, 0.5f);
+    TEST_ASSERT_TRUE(p.due());
+    p.set(52.1f, 500, 0.5f);
+    TEST_ASSERT_TRUE(p.due());
+}
+
+void test_relative_thresholds_in_polluted_air() {
+    Published p(200, 2000, 20);
+    p.set(203.9f, 2039, 20.79f);
+    TEST_ASSERT_FALSE(p.due());
+    p.set(196.1f, 1961, 19.21f);
+    TEST_ASSERT_FALSE(p.due());
+    p.set(204.1f, 2000, 20);
+    TEST_ASSERT_TRUE(p.due());
+    p.set(200, 1959, 20);
+    TEST_ASSERT_TRUE(p.due());
+    p.set(200, 2000, 20.81f);
+    TEST_ASSERT_TRUE(p.due());
+}
+
+void test_thresholds_follow_the_last_published_value() {
+    Published p(200, 2000, 20);
+    p.set(50, 500, 0.5f);
+    TEST_ASSERT_TRUE(p.due());
+    float vector[kFilterValues];
+    filterVector(p.v, vector);
+    p.filter.markPublished(vector, 0);
+    p.set(50, 500, 0.521f);                  // the threshold of 0.8 ppm is gone
+    TEST_ASSERT_TRUE(p.due());
+}
+
+void test_slow_drift_is_published() {
+    Published p(200, 2000, 20);
+    int steps = 0;
+    while (!p.due() && steps < 100) p.set(200, 2000, 20 + 0.01f * static_cast<float>(++steps));
+    TEST_ASSERT_INT_WITHIN(1, 80, steps);    // 4 % of 20 ppm, in steps far below it
+}
+
+void test_null_transitions_are_published() {
+    Published p(200, 2000, 20);
+    p.set(NAN, NAN, NAN);
+    TEST_ASSERT_TRUE(p.due());
+    Published null(NAN, NAN, NAN);
+    TEST_ASSERT_FALSE(null.due());
+    null.set(50, 500, 0.5f);
+    TEST_ASSERT_TRUE(null.due());
+}
+
+void test_heartbeat_after_five_minutes() {
+    Published p(200, 2000, 20);
+    TEST_ASSERT_FALSE(p.due(299999));
+    TEST_ASSERT_TRUE(p.due(300000));
 }
 
 int main() {
@@ -123,5 +221,12 @@ int main() {
     RUN_TEST(test_small_buffer_fails_instead_of_truncating);
     RUN_TEST(test_filter_vector_maps_null_to_nan);
     RUN_TEST(test_thresholds);
+    RUN_TEST(test_measured_noise_is_below_the_thresholds);
+    RUN_TEST(test_absolute_thresholds_hold_in_clean_air);
+    RUN_TEST(test_relative_thresholds_in_polluted_air);
+    RUN_TEST(test_thresholds_follow_the_last_published_value);
+    RUN_TEST(test_slow_drift_is_published);
+    RUN_TEST(test_null_transitions_are_published);
+    RUN_TEST(test_heartbeat_after_five_minutes);
     return UNITY_END();
 }
