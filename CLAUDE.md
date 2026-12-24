@@ -66,15 +66,14 @@ IoT network (agent memory, not here); its host name is the slug.
 
 Rollback to 1.3.0, whenever the device answers OTA (safe mode included):
 
-    Remove-Item Env:PLATFORMIO_BUILD_FLAGS -ErrorAction SilentlyContinue
-    pio run -e d1_mini-OTA
-    Copy-Item .rollback\firmware-1.3.0.bin .pio\build\d1_mini-OTA\firmware.bin -Force
-    pio run -e d1_mini-OTA -t nobuild -t upload --upload-port <DEVICE_IP>
+    python ../ha-device-kit/tools/flash_image.py -e d1_mini-OTA --ip <DEVICE_IP> --sha256 4bb859e5446939c4f5bf7daf03e6b09db4203e14c382f11010cda998965f8c81 .rollback/firmware-1.3.0.bin
 
-The plain build comes first on purpose: after a build with other flags PlatformIO empties
-`.pio/build` on its next run, and with it the copied image. Check that the uploaded size is
-389 904 bytes. The same sequence with `-e d1_mini` (folder `.pio\build\d1_mini`) writes it over
-USB; without `-t nobuild` it would build and write 2.0.0.
+The tool uploads the file as it is and does not print the OTA password; `--dry-run` checks everything
+but the upload. Do not use `pio run -t nobuild -t upload`: with espressif8266 4.2.1 it stops with
+"Could not find LD script". Over USB: `esptool write_flash 0x0 .rollback/firmware-1.3.0.bin`.
+
+After a change of build flags the first build may fail with "opening output file ...common.ld";
+run it again.
 
 1.3.0 uses the previous broker login. In Home Assistant, publish an empty retained message to the
 discovery topic first. If the device does not answer OTA, connect USB.
