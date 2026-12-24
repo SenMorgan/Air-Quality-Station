@@ -6,7 +6,7 @@
 #include "bsec_state_store.h"
 
 using hakit::testing::FakeFlash;
-typedef BsecStateStore<139> Store;
+typedef BsecStateStore<155> Store;
 
 static const uint32_t PERIOD = 21600000UL;
 static const uint32_t RETRY = 600000UL;
@@ -14,20 +14,20 @@ static const uint32_t RETRY = 600000UL;
 void setUp() {}
 void tearDown() {}
 
-static void fill(uint8_t (&blob)[139], uint8_t seed) {
-    for (int i = 0; i < 139; ++i) blob[i] = static_cast<uint8_t>(seed + i);
+static void fill(uint8_t (&blob)[155], uint8_t seed) {
+    for (int i = 0; i < 155; ++i) blob[i] = static_cast<uint8_t>(seed + i);
 }
 
 // The 1.x EEPROM content: byte 0 is the blob size, the blob follows
-static void legacy(uint8_t (&image)[140], const uint8_t (&blob)[139]) {
-    image[0] = 139;
-    memcpy(image + 1, blob, 139);
+static void legacy(uint8_t (&image)[156], const uint8_t (&blob)[155]) {
+    image[0] = 155;
+    memcpy(image + 1, blob, 155);
 }
 
 void test_erased_flash_loads_none_and_first_calibration_is_saved_at_once() {
     FakeFlash flash(2, 4096);
     Store store(flash);
-    uint8_t out[139], blob[139];
+    uint8_t out[155], blob[155];
     fill(blob, 1);
     TEST_ASSERT_TRUE(store.load(out, 0) == Store::Loaded::None);
     TEST_ASSERT_FALSE(store.due(2, 0));
@@ -39,7 +39,7 @@ void test_erased_flash_loads_none_and_first_calibration_is_saved_at_once() {
 void test_period_is_six_hours() {
     FakeFlash flash;
     Store store(flash);
-    uint8_t blob[139];
+    uint8_t blob[155];
     fill(blob, 1);
     TEST_ASSERT_TRUE(store.save(blob, 0));
     TEST_ASSERT_FALSE(store.due(3, PERIOD - 1));
@@ -48,18 +48,18 @@ void test_period_is_six_hours() {
 
 void test_round_trip() {
     FakeFlash flash;
-    uint8_t blob[139], out[139];
+    uint8_t blob[155], out[155];
     fill(blob, 7);
     Store first(flash);
     TEST_ASSERT_TRUE(first.save(blob, 0));
     Store second(flash);
     TEST_ASSERT_TRUE(second.load(out, 0) == Store::Loaded::Current);
-    TEST_ASSERT_EQUAL_UINT8_ARRAY(blob, out, 139);
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(blob, out, 155);
 }
 
 void test_load_does_not_schedule_an_immediate_save() {
     FakeFlash flash;
-    uint8_t blob[139], out[139];
+    uint8_t blob[155], out[155];
     fill(blob, 7);
     Store first(flash);
     first.save(blob, 0);
@@ -73,18 +73,18 @@ void test_load_does_not_schedule_an_immediate_save() {
 void test_legacy_layout_is_imported() {
     FakeFlash flash;
     Store store(flash);
-    uint8_t blob[139], out[139], image[140];
+    uint8_t blob[155], out[155], image[156];
     fill(blob, 3);
     legacy(image, blob);
     TEST_ASSERT_TRUE(store.load(out, 0, image) == Store::Loaded::Legacy);
-    TEST_ASSERT_EQUAL_UINT8_ARRAY(blob, out, 139);
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(blob, out, 155);
     TEST_ASSERT_EQUAL(0, flash.writeCount);
     TEST_ASSERT_FALSE(store.due(3, 1000));
 }
 
 void test_own_state_wins_over_the_legacy_one() {
     FakeFlash flash;
-    uint8_t mine[139], old[139], out[139], image[140];
+    uint8_t mine[155], old[155], out[155], image[156];
     fill(mine, 9);
     fill(old, 3);
     legacy(image, old);
@@ -92,12 +92,12 @@ void test_own_state_wins_over_the_legacy_one() {
     first.save(mine, 0);
     Store store(flash);
     TEST_ASSERT_TRUE(store.load(out, 0, image) == Store::Loaded::Current);
-    TEST_ASSERT_EQUAL_UINT8_ARRAY(mine, out, 139);
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(mine, out, 155);
 }
 
 void test_wrong_marker_or_erased_sector_is_not_legacy() {
     FakeFlash flash;
-    uint8_t out[139], image[140];
+    uint8_t out[155], image[156];
     const uint8_t markers[] = {138, 0, 0xFF};
     for (uint8_t marker : markers) {
         memset(image, 0x11, sizeof image);
@@ -109,7 +109,7 @@ void test_wrong_marker_or_erased_sector_is_not_legacy() {
 
 void test_corrupt_current_blob_is_none_not_legacy() {
     FakeFlash flash;
-    uint8_t blob[139], out[139], image[140];
+    uint8_t blob[155], out[155], image[156];
     fill(blob, 5);
     legacy(image, blob);
     Store first(flash);
@@ -122,7 +122,7 @@ void test_corrupt_current_blob_is_none_not_legacy() {
 
 void test_rejected_blob_is_replaced_by_the_next_calibration() {
     FakeFlash flash;
-    uint8_t blob[139], out[139];
+    uint8_t blob[155], out[155];
     fill(blob, 5);
     Store first(flash);
     first.save(blob, 0);
@@ -136,7 +136,7 @@ void test_failed_write_is_retried_after_ten_minutes() {
     FakeFlash flash;
     flash.failWrites = true;
     Store store(flash);
-    uint8_t blob[139];
+    uint8_t blob[155];
     fill(blob, 1);
     TEST_ASSERT_FALSE(store.save(blob, 0));
     TEST_ASSERT_FALSE(store.due(3, RETRY - 1));
@@ -145,7 +145,7 @@ void test_failed_write_is_retried_after_ten_minutes() {
 
 void test_torn_write_keeps_the_previous_state() {
     FakeFlash flash;
-    uint8_t first[139], second[139], out[139];
+    uint8_t first[155], second[155], out[155];
     fill(first, 1);
     fill(second, 2);
     Store store(flash);
@@ -154,13 +154,13 @@ void test_torn_write_keeps_the_previous_state() {
     TEST_ASSERT_FALSE(store.save(second, PERIOD));
     Store after(flash);
     TEST_ASSERT_TRUE(after.load(out, 0) == Store::Loaded::Current);
-    TEST_ASSERT_EQUAL_UINT8_ARRAY(first, out, 139);
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(first, out, 155);
 }
 
 static int writesInADay(int accuracy) {
     FakeFlash flash;
     Store store(flash);
-    uint8_t blob[139];
+    uint8_t blob[155];
     for (uint32_t now = 0; now <= 86399000UL; now += 3000) {
         if (!store.due(accuracy, now)) continue;
         fill(blob, static_cast<uint8_t>(now / PERIOD));      // the state changes over time
@@ -180,7 +180,7 @@ void test_nothing_is_saved_below_accuracy_three() {
 void test_period_latch_survives_rollover() {
     FakeFlash flash;
     Store store(flash);
-    uint8_t blob[139];
+    uint8_t blob[155];
     fill(blob, 1);
     store.save(blob, 0);
     uint32_t now = 0;

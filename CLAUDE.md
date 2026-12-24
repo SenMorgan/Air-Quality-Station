@@ -66,11 +66,18 @@ IoT network (agent memory, not here); its host name is the slug.
 
 Rollback to 1.3.0, whenever the device answers OTA (safe mode included):
 
+    Remove-Item Env:PLATFORMIO_BUILD_FLAGS -ErrorAction SilentlyContinue
+    pio run -e d1_mini-OTA
     Copy-Item .rollback\firmware-1.3.0.bin .pio\build\d1_mini-OTA\firmware.bin -Force
     pio run -e d1_mini-OTA -t nobuild -t upload --upload-port <DEVICE_IP>
 
+The plain build comes first on purpose: after a build with other flags PlatformIO empties
+`.pio/build` on its next run, and with it the copied image. Check that the uploaded size is
+389 904 bytes. The same sequence with `-e d1_mini` (folder `.pio\build\d1_mini`) writes it over
+USB; without `-t nobuild` it would build and write 2.0.0.
+
 1.3.0 uses the previous broker login. In Home Assistant, publish an empty retained message to the
-discovery topic first. Otherwise connect USB and write the image with a serial upload.
+discovery topic first. If the device does not answer OTA, connect USB.
 
 ## Release
 `check_version.py --tag v2.0.0 --define HAKIT_FW_VERSION --file lib/defs/def.h`, green CI,
@@ -78,4 +85,4 @@ annotated tag, no binaries attached; then update `docs/FLEET.md` of the kit.
 
 ## Measured (2026-12-24, inputs enabled)
 Image 396 064 B (flash use 391 904 B), static RAM 37 352 B of 81 920, IRAM 30 484 B of 49 152,
-`BSEC_MAX_STATE_BLOB_SIZE` 139, discovery payload 4 313 B.
+`BSEC_MAX_STATE_BLOB_SIZE` 155, discovery payload 4 313 B.
