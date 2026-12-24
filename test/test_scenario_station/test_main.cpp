@@ -419,8 +419,18 @@ void test_resume_after_shutdown_reconnects() {
     TEST_ASSERT_EQUAL(1, rig->stateCount());
 }
 
+// A refused OTA password calls the error handler although nothing was shut down
+void test_resume_without_shutdown_keeps_publishing() {
+    rig->run(20000);
+    const size_t before = rig->stateCount();
+    rig->app.resume();
+    rig->run(300000);
+    TEST_ASSERT_TRUE(rig->stateCount() > before);
+}
+
 int main() {
     UNITY_BEGIN();
+    RUN_TEST(test_resume_without_shutdown_keeps_publishing);
     RUN_TEST(test_resume_after_shutdown_reconnects);
     RUN_TEST(test_boot_announces_then_reports_after_10_s);
     RUN_TEST(test_state_is_never_retained_and_only_two_topics_are);
