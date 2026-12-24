@@ -1,3 +1,7 @@
 .pio
 .vscode/*
 platformio_override.ini
+
+.rollback/
+__pycache__/
+.pytest_cache/
