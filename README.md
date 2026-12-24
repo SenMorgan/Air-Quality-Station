@@ -21,9 +21,9 @@ The project was created in PlatformIO 04.06.2022
 
 ### Notes
 - Digital inputs are disabled by default. Add `'-DDIGITAL_INPUTS_ENABLED=1'` to `build_flags` in `platformio_override.ini` to enable them.
-- BSEC calibration state is saved to EEPROM (flash) when IAQ accuracy reaches 3 and then every 6 hours (`BSEC_STATE_SAVE_PERIOD`), so the calibration survives reboots.
+- BSEC calibration state is saved to EEPROM (flash) when IAQ accuracy first reaches 3 and then every 6 hours (`BSEC_STATE_SAVE_PERIOD`), so the calibration survives reboots. It is also saved before an OTA update and before a restart caused by a BME680 error. The state is saved only while the accuracy is 3.
 - On ESP8266 the precompiled BSEC library does not fit into IRAM, so `scripts/bsec_irom.py` moves it to flash during the build.
-- On a BME680 error the status LED blinks for 10 seconds and the device restarts once. If it does not help, the station keeps working without the BME680 and reports the error to `air-quality-station/bme680Status`. Another restart is allowed only after an hour of work without errors or a power cycle.
+- On a BME680 error the status LED blinks for 10 seconds and the device restarts once. If it does not help, the station keeps working without the BME680 and reports the error to `air-quality-station/bme680Status`. Another restart is allowed only after an hour of work without errors or a power cycle. If the BME680 fails during operation and comes back, it is used again automatically. If it was not found at startup, it is not used until the next restart.
 - Unit tests run on the PC: `pio test -e native` (needs gcc). To simulate a missing BME680 on the device, build with swapped I2C pins: `'-DSDA_PIN=14' '-DSCL_PIN=12'`.
 - To update over the air use the `d1_mini-OTA` environment. `--auth` in `platformio_override.ini` must match `OTA_PASSWORD`. `upload_flags` in the override replace the ones from `platformio.ini` completely.
 
@@ -33,15 +33,18 @@ The project was created in PlatformIO 04.06.2022
 | BME680 SDA                   | 12   | D6  |
 | BME680 SCL                   | 14   | D5  |
 | IKEA VINDRIKTNING TX (REST)  | 13   | D7  |
+| Not connected, reserved (*)  | 16   | D0  |
 | Digital input 1 (optional)   | 5    | D1  |
 | Digital input 2 (optional)   | 4    | D2  |
+
+(*) D0 is driven as the unused TX pin of the software serial port for the IKEA VINDRIKTNING, do not connect anything to it.
 
 ## BME680 Sensor
 The BME680 is a low-power gas, pressure, humidity and temperature sensor. The sensor is based on a metal oxide (MOX) gas sensor and an integrated heater. The heater is used to heat up the MOX gas sensor and to desorb VOCs from the sensor surface.
 
 ## BSEC library
 >*From BSEC Software Library:*<br><br>
-Bosch Sensortec Environmental Cluster (BSEC) Software v1.4.8.0 released on July 8th, 2020<br><br>
+Bosch Sensortec Environmental Cluster (BSEC) Software<br><br>
 The BSEC fusion library has been conceptualized to provide a higher-level signal processing and fusion for the BME680. The library receives compensated sensor values from the sensor API. It processes the BME680 signals to provide the requested sensor outputs.<br>
 Key features:<br>
 >- Precise calculation of ambient air temperature outside the device<br>
