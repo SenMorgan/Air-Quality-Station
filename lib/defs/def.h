@@ -48,6 +48,17 @@
 #define OTA_PASSWORD ""
 #endif
 
+// Timing of the station logic, ms
+#define CHECK_INTERVAL_MS   15000     // how often values are checked for a change
+#define BME_STALE_MS        60000     // BME680 values turn null without a new sample
+#define PM25_STALE_MS       300000    // PM2.5 turns null without a valid frame
+#define DEBOUNCE_MS         50        // digital inputs
+#define SENSOR_STABLE_MS    3600000   // error-free time that allows another restart on an error
+#define CONNECT_WINDOW_MS   500       // MQTT connects only this soon after a BSEC sample
+// Buffers. The state document and its topic must fit the MQTT client buffer
+#define STATE_JSON_SIZE     384
+#define MQTT_BUFFER_SIZE    512
+
 // Firmware version, reported to Home Assistant via MQTT discovery
 #define FIRMWARE_VERSION "1.3.0"
 
