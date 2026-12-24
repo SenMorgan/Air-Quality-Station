@@ -7,12 +7,16 @@ Assistant contract is a new major version.
 
 ### Added
 - Restart reason entity; enum entities for the environment sensor status and the IAQ accuracy.
-- Safe mode after three crash restarts in a row (WiFi and OTA only, 15 minutes).
+- Safe mode after three crash restarts in a row (WiFi and OTA only, 15 minutes). Panics, `abort` and
+  failed asserts count too and are reported as `exception`, not `software`.
 - Optional second WiFi network.
 - Host tests of the whole station logic, Home Assistant contract tests, CI.
 
 ### Changed
 - Built on `ha-device-kit` 1.0.0 and PubSubClient3 3.3.2; all values in one JSON state document.
+- VOC, CO2 and IAQ cause a message only when they change by the larger of the fixed threshold
+  (0.02 ppm, 10 ppm, 2) and 4 %, 2 %, 2 % of the last sent value: in polluted air the noise alone
+  caused one every 15 s. The RSSI never causes a message.
 - Reconnect pause grows from 5 to 60 s; a connect starts right after a BSEC sample.
 - BSEC state is kept in two checksummed flash slots.
 
