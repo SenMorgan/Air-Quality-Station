@@ -1,22 +1,29 @@
-[env:d1_mini-OTA]
-; Replaces upload_flags from platformio.ini completely, so list all flags here
-upload_flags =
-    --port=8266
-    --auth=***
-; TCP port on the PC the device connects back to, if a firewall allows only one
-;    --host_port=***
+; Copy to platformio_override.ini (git-ignored) and replace every ***.
+; This file as it is must build: CI copies it unchanged.
+;
+; Values must not contain spaces, quotes, backslashes, "$", "%", ";" or "#": they pass through
+; PlatformIO's interpolation, a command line and a C string. Letters, digits, "-", "_" and "."
+; are safe.
+;
+; The broker login of the device is its slug, "air-quality-station". Only the password is personal.
 
-[env]
+[override]
+; One value for both the firmware (OTA_PASSWORD) and the upload (--auth).
+ota_password = ***
+; Where "pio run -e d1_mini-OTA -t upload" finds the device: its host name or address.
+ota_host = air-quality-station.local
+
 build_flags =
-    '-DPIO_FRAMEWORK_ARDUINO_MMU_CACHE16_IRAM48'
-  	'-DWIFI_SSID="***"'
-    '-DWIFI_PASSWD="***"'
-    '-DMQTT_SERVER="***"'
-    '-DMQTT_SERVER_PORT=1883'
-    '-DHOSTNAME="***"'
-    '-DMQTT_LOGIN="***"'
+    '-DWIFI_SSID="***"'
+    '-DWIFI_PASSWORD="***"'
+    '-DMQTT_HOST="***"'
+    -DMQTT_PORT=1883
     '-DMQTT_PASSWORD="***"'
-    '-DOTA_HOSTNAME="***"'
-    '-DOTA_PASSWORD="***"'
-; Uncomment to enable the two digital inputs (D1, D2)
-;    '-DDIGITAL_INPUTS_ENABLED=1'
+; Optional: a second WiFi network, used when the first one is away.
+;    '-DWIFI_SSID_2="***"'
+;    '-DWIFI_PASSWORD_2="***"'
+; Optional: two digital inputs on D1 and D2.
+;    -DDIGITAL_INPUTS_ENABLED=1
+; Optional: a second unit of the station.
+;    '-DHAKIT_SLUG="air-quality-station-bedroom"'
+;    '-DHAKIT_DEVICE_ID="air_quality_station_bedroom"'
