@@ -404,8 +404,23 @@ void test_shutdown_publishes_offline() {
     TEST_ASSERT_EQUAL_STRING("offline", rig->broker.retained(kAvailability)->c_str());
 }
 
+// A failed OTA update: MQTT comes back and announces again
+void test_resume_after_shutdown_reconnects() {
+    rig->run(20000);
+    rig->app.shutdown();
+    rig->broker.clearLog();
+    rig->run(5000);
+    TEST_ASSERT_EQUAL(0, rig->broker.log.size());
+    rig->app.resume();
+    rig->run(11000);
+    TEST_ASSERT_EQUAL(1, rig->broker.count(kDiscovery));
+    TEST_ASSERT_EQUAL_STRING("online", rig->broker.retained(kAvailability)->c_str());
+    TEST_ASSERT_EQUAL(1, rig->stateCount());
+}
+
 int main() {
     UNITY_BEGIN();
+    RUN_TEST(test_resume_after_shutdown_reconnects);
     RUN_TEST(test_boot_announces_then_reports_after_10_s);
     RUN_TEST(test_state_is_never_retained_and_only_two_topics_are);
     RUN_TEST(test_values_appear_with_samples);
