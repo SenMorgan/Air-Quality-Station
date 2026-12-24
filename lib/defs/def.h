@@ -10,6 +10,44 @@
 #ifndef _DEF_H_
 #define _DEF_H_
 
+// Identity (macros only: the discovery macros use them). A second unit overrides slug and id.
+#ifndef HAKIT_SLUG
+#define HAKIT_SLUG         "air-quality-station"
+#endif
+#ifndef HAKIT_DEVICE_ID
+#define HAKIT_DEVICE_ID    "air_quality_station"
+#endif
+#define HAKIT_DEVICE_CLASS 'M'
+#define HAKIT_FW_VERSION   "2.0.0"
+#define HAKIT_REPO_URL     "https://github.com/SenMorgan/Air-Quality-Station"
+
+// Personal settings come from platformio_override.ini. The empty defaults make a missing one
+// reach the message of HAKIT_REQUIRE_STRING instead of "not declared"
+#ifndef WIFI_SSID
+#define WIFI_SSID ""
+#endif
+#ifndef WIFI_PASSWORD
+#define WIFI_PASSWORD ""
+#endif
+#ifndef WIFI_SSID_2
+#define WIFI_SSID_2 ""
+#endif
+#ifndef WIFI_PASSWORD_2
+#define WIFI_PASSWORD_2 ""
+#endif
+#ifndef MQTT_HOST
+#define MQTT_HOST ""
+#endif
+#ifndef MQTT_PORT
+#define MQTT_PORT 0
+#endif
+#ifndef MQTT_PASSWORD
+#define MQTT_PASSWORD ""
+#endif
+#ifndef OTA_PASSWORD
+#define OTA_PASSWORD ""
+#endif
+
 // Firmware version, reported to Home Assistant via MQTT discovery
 #define FIRMWARE_VERSION "1.3.0"
 

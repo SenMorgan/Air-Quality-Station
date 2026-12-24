@@ -2,6 +2,7 @@
 #include <ArduinoOTA.h>
 #include <EEPROM.h>
 #include <PubSubClient.h>
+#include <hakit/config_check.h>
 #include "bsec.h"
 #include "def.h"
 #include "ha_discovery.h"
@@ -42,16 +43,18 @@ const uint8_t bsec_config_iaq[] = {
 
 // Mandatory settings: without them the device would be unreachable
 // or would accept OTA updates with an empty password
-#define SETUP_HINT " is empty, set it in platformio_override.ini (see platformio_override.ini.example)"
-static_assert(sizeof(WIFI_SSID) > 1, "WIFI_SSID" SETUP_HINT);
-static_assert(sizeof(MQTT_SERVER) > 1, "MQTT_SERVER" SETUP_HINT);
-static_assert(MQTT_SERVER_PORT > 0, "MQTT_SERVER_PORT" SETUP_HINT);
-static_assert(sizeof(HOSTNAME) > 1, "HOSTNAME" SETUP_HINT);
-static_assert(sizeof(OTA_HOSTNAME) > 1, "OTA_HOSTNAME" SETUP_HINT);
-static_assert(sizeof(OTA_PASSWORD) > 1, "OTA_PASSWORD" SETUP_HINT);
+HAKIT_CHECK_IDS();
+HAKIT_REQUIRE_STRING(WIFI_SSID);
+HAKIT_REQUIRE_STRING(WIFI_PASSWORD);
+HAKIT_REQUIRE_STRING(MQTT_HOST);
+HAKIT_REQUIRE_NONZERO(MQTT_PORT);
+HAKIT_REQUIRE_STRING(MQTT_PASSWORD);
+HAKIT_REQUIRE_STRING(OTA_PASSWORD);
+static_assert((sizeof(WIFI_SSID_2) > 1) == (sizeof(WIFI_PASSWORD_2) > 1),
+              "WIFI_SSID_2 and WIFI_PASSWORD_2 must be set together");
 
 const char ssid[] = WIFI_SSID;
-const char pass[] = WIFI_PASSWD;
+const char pass[] = WIFI_PASSWORD;
 
 particleSensorState_t state;
 
@@ -111,7 +114,7 @@ static void publish_inputs(bool force);
 uint8_t reconnect(void);
 void publish_data(void);
 bool publish_discovery(void);
-void mqtt_callback(char *topic, uint8_t *payload, unsigned int length);
+void mqtt_callback(char *topic, uint8_t *payload, size_t length);
 
 void setup(void)
 {
@@ -129,17 +132,17 @@ void setup(void)
     // Network and OTA go before the sensor, so they work even if the sensor fails
     WiFi.mode(WIFI_STA);
     // Hostname must be set before WiFi.begin(), otherwise it is not applied
-    WiFi.hostname(HOSTNAME);
+    WiFi.hostname(HAKIT_SLUG);
     WiFi.begin(ssid, pass);
 
     // Arduino OTA initializing
-    ArduinoOTA.setHostname(OTA_HOSTNAME);
+    ArduinoOTA.setHostname(HAKIT_SLUG);
     ArduinoOTA.setPassword(OTA_PASSWORD);
     ArduinoOTA.begin();
     // Keep the calibration learned since the last periodic save
     ArduinoOTA.onStart([]()
                        { if (iaqSensor.iaqAccuracy >= 3) saveBsecState(); });
-    ArduinoOTA.onProgress([](uint16_t progress, uint16_t total)
+    ArduinoOTA.onProgress([](uint16_t, uint16_t)
                           { digitalWrite(LED_BUILTIN, !digitalRead(LED_BUILTIN)); });
     ArduinoOTA.onEnd([]()
                      { digitalWrite(LED_BUILTIN, 1); });
@@ -156,7 +159,7 @@ void setup(void)
 
     // MQTT initializing
     // Connection itself is established in loop() once WiFi is up
-    mqttClient.setServer(MQTT_SERVER, MQTT_SERVER_PORT);
+    mqttClient.setServer(MQTT_HOST, MQTT_PORT);
     mqttClient.setCallback(mqtt_callback);
     // connect() blocks, the default timeouts (5 s TCP + 15 s MQTT) would
     // break the BSEC sampling timing while the broker is down
@@ -474,10 +477,10 @@ void read_publish_inputs()
  */
 uint8_t reconnect(void)
 {
-    if (mqttClient.connect(HOSTNAME, MQTT_LOGIN, MQTT_PASSWORD,
+    if (mqttClient.connect(HAKIT_SLUG, HAKIT_SLUG, MQTT_PASSWORD,
                            MQTT_WILL_TOPIC, MQTT_QOS, MQTT_RETAIN, MQTT_WILL_MESSAGE))
     {
-        Serial.println("Successfully connected to " MQTT_SERVER);
+        Serial.println("Successfully connected to " MQTT_HOST);
         // Retained, so it overrides the retained "offline" last will message
         mqttClient.publish(MQTT_AVAILABILITY_TOPIC, MQTT_AVAILABILITY_MESSAGE, true);
         // Republish discovery when Home Assistant sends its "online" birth message
@@ -494,7 +497,7 @@ uint8_t reconnect(void)
 /**
  * @brief Handle incoming MQTT messages (only Home Assistant status for now)
  */
-void mqtt_callback(char *topic, uint8_t *payload, unsigned int length)
+void mqtt_callback(char *topic, uint8_t *payload, size_t length)
 {
     static const char online[] = "online";
     if (strcmp(topic, HA_STATUS_TOPIC) == 0 &&
