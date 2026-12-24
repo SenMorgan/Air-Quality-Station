@@ -1,0 +1,58 @@
+# What Home Assistant must make of discovery.json (schema: docs/INTERFACES.md of ha-device-kit).
+# discovery.json next to this file is written by the native golden test (HAKIT_UPDATE_GOLDEN=1).
+kit_contract: 1
+device_class: M
+slug: air-quality-station
+device_id: air_quality_station
+expire_after: 900
+device: {name: Air Quality Station, manufacturer: SenMorgan (DIY), model: D1 mini + BME680 + IKEA Vindriktning}
+migrated_object_ids: {pm25: air_quality_station_pm2_5}
+removed: []
+# Home Assistant reports the pm25 unit with a Greek mu; the payload keeps the micro sign of 1.x
+entities:
+  sensor.air_quality_station_rssi: {key: rssi, device_class: signal_strength, unit: dBm, state_class: measurement, category: diagnostic, enabled: false}
+  sensor.air_quality_station_restart_reason: {key: restart_reason, device_class: enum, unit: null, state_class: null, category: diagnostic, enabled: true, friendly_name: Air Quality Station Restart reason}
+  sensor.air_quality_station_uptime: {key: uptime, device_class: uptime, unit: null, state_class: null, category: diagnostic, enabled: true, friendly_name: Air Quality Station Uptime}
+  sensor.air_quality_station_temperature: {key: temperature, device_class: temperature, unit: "°C", state_class: measurement, category: null, enabled: true, friendly_name: Air Quality Station Temperature}
+  sensor.air_quality_station_humidity: {key: humidity, device_class: humidity, unit: "%", state_class: measurement, category: null, enabled: true, friendly_name: Air Quality Station Humidity}
+  sensor.air_quality_station_pressure: {key: pressure, device_class: atmospheric_pressure, unit: hPa, state_class: measurement, category: null, enabled: true, friendly_name: Air Quality Station Atmospheric pressure}
+  sensor.air_quality_station_iaq: {key: iaq, device_class: null, unit: IAQ, state_class: measurement, category: null, enabled: true, friendly_name: Air Quality Station IAQ}
+  sensor.air_quality_station_iaq_accuracy: {key: iaq_accuracy, device_class: enum, unit: null, state_class: null, category: diagnostic, enabled: true, friendly_name: Air Quality Station IAQ accuracy}
+  sensor.air_quality_station_co2: {key: co2, device_class: carbon_dioxide, unit: ppm, state_class: measurement, category: null, enabled: true, friendly_name: Air Quality Station Carbon dioxide}
+  sensor.air_quality_station_voc: {key: voc, device_class: volatile_organic_compounds_parts, unit: ppm, state_class: measurement, category: null, enabled: true, friendly_name: Air Quality Station VOC}
+  sensor.air_quality_station_pm2_5: {key: pm25, device_class: pm25, unit: "μg/m³", state_class: measurement, category: null, enabled: true, friendly_name: Air Quality Station PM2.5}
+  sensor.air_quality_station_environment_sensor_status: {key: environment_sensor_status, device_class: enum, unit: null, state_class: null, category: diagnostic, enabled: true, friendly_name: Air Quality Station Environment sensor status}
+  binary_sensor.air_quality_station_digital_input_1: {key: digital_input_1, device_class: null, unit: null, state_class: null, category: null, enabled: true, friendly_name: Air Quality Station Digital input 1}
+  binary_sensor.air_quality_station_digital_input_2: {key: digital_input_2, device_class: null, unit: null, state_class: null, category: null, enabled: true, friendly_name: Air Quality Station Digital input 2}
+state_samples:
+  # The first sample is the string test_full_document asserts: keep them in step
+  - payload: '{"rssi":-61,"restart_reason":"power_on","uptime":10,"temperature":22.50,"humidity":41.25,"pressure":1013.25,"iaq":52.5,"iaq_accuracy":"calibrated","co2":612,"voc":0.625,"pm25":7,"environment_sensor_status":"ok","digital_input_1":"ON","digital_input_2":"OFF"}'
+    expect:
+      sensor.air_quality_station_temperature: "22.5"
+      sensor.air_quality_station_humidity: "41.25"
+      sensor.air_quality_station_pressure: "1013.25"
+      sensor.air_quality_station_iaq: "52.5"
+      sensor.air_quality_station_iaq_accuracy: calibrated
+      sensor.air_quality_station_co2: "612"
+      sensor.air_quality_station_voc: "0.625"
+      sensor.air_quality_station_pm2_5: "7"
+      sensor.air_quality_station_environment_sensor_status: ok
+      sensor.air_quality_station_restart_reason: power_on
+      binary_sensor.air_quality_station_digital_input_1: "on"
+      binary_sensor.air_quality_station_digital_input_2: "off"
+  - payload: '{"rssi":-70,"restart_reason":"software","uptime":20,"temperature":null,"humidity":null,"pressure":null,"iaq":null,"iaq_accuracy":null,"co2":null,"voc":null,"pm25":null,"environment_sensor_status":"sensor_error","digital_input_1":"OFF","digital_input_2":"ON"}'
+    expect:
+      sensor.air_quality_station_temperature: unknown
+      sensor.air_quality_station_humidity: unknown
+      sensor.air_quality_station_pressure: unknown
+      sensor.air_quality_station_iaq: unknown
+      sensor.air_quality_station_co2: unknown
+      sensor.air_quality_station_voc: unknown
+      sensor.air_quality_station_iaq_accuracy: unknown
+      sensor.air_quality_station_pm2_5: unknown
+      sensor.air_quality_station_environment_sensor_status: sensor_error
+      sensor.air_quality_station_restart_reason: software
+      binary_sensor.air_quality_station_digital_input_1: "off"
+      binary_sensor.air_quality_station_digital_input_2: "on"
+controls: {}
+events: {}

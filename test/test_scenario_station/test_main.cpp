@@ -11,6 +11,7 @@
 #include <hakit/testing/fake_clock.h>
 #include <hakit/testing/fake_pubsubclient.h>
 
+#include "ha_discovery.h"
 #include "station_app.h"
 
 using hakit::testing::FakeBroker;
@@ -18,12 +19,6 @@ using hakit::testing::FakeClock;
 using hakit::testing::FakePubSubClient;
 using hakit::testing::FakeSocket;
 using hakit::testing::Message;
-
-// Stands in for the discovery payload until the next task brings the real one
-static const char kPayload[] =
-    "{\"placeholder\":\"0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
-    "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
-    "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000\"}";
 
 typedef hakit::PubSubClientPort<FakePubSubClient, FakeSocket> Port;
 typedef hakit::MqttLink<Port> Link;
@@ -64,7 +59,8 @@ struct Rig {
     }
 
     explicit Rig(bool inputs = true, bool restartUsed = false) : app(mqttLink, stationConfig(inputs, restartUsed)) {
-        discovery = hakit::makeDiscoverySource(kDiscovery, kPayload, sizeof kPayload - 1, "0123456789ab");
+        discovery = hakit::makeDiscoverySource(HA_TOPIC_DISCOVERY, kDiscoveryPayload, sizeof kDiscoveryPayload - 1,
+                                                "0123456789ab");
         config.connect.clientId = "air-quality-station";
         config.connect.user = "air-quality-station";
         config.connect.password = "invented";
