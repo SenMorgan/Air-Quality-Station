@@ -121,13 +121,13 @@ public:
     }
 
     // "offline" and a clean disconnect: before an OTA update and before a restart
-    void shutdown() { link_.goOffline(); }
-
-    // After an update that failed
-    void resume() {
-        announced_ = false;
-        link_.resume();
+    void shutdown() {
+        announced_ = false;                      // after resume() nothing until StatesDue
+        link_.goOffline();
     }
+
+    // After an update that failed. Harmless without a shutdown(): a refused password ends up here too
+    void resume() { link_.resume(); }
 
     const StationValues& values() const { return values_; }
 
