@@ -13,6 +13,7 @@
 #include "def.h"
 #include "pm25_parser.h"
 #include "sensor_guard.h"
+#include "station_filter.h"
 #include "station_state.h"
 
 struct BsecReadings {
@@ -33,7 +34,7 @@ class StationApp {
 public:
     StationApp(Link& link, const StationConfig& config)
         : link_(link), input1_(config.input1Level, DEBOUNCE_MS), input2_(config.input2Level, DEBOUNCE_MS),
-          guard_(SENSOR_STABLE_MS), filter_(kMinChange) {
+          guard_(SENSOR_STABLE_MS) {
         guard_.begin(config.sensorRestartUsed);
         values_.restartReason = config.restartReason;
         values_.digitalInputs = config.digitalInputs;
@@ -175,7 +176,7 @@ private:
     Debouncer input1_;
     Debouncer input2_;
     SensorGuard guard_;
-    hakit::StateFilter<kFilterValues> filter_;
+    StationFilter filter_;
     hakit::FreshnessLatch bmeLatch_{BME_STALE_MS};
     hakit::FreshnessLatch pmLatch_{PM25_STALE_MS};
     BsecReadings readings_ = {};

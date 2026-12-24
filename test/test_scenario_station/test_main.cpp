@@ -45,6 +45,8 @@ struct Rig {
     int sampleAccuracy = -1;                 // -1: the BME680 delivers nothing
     float temperature = 22.5f;
     float pressurePa = 101325.0f;
+    float iaq = 52.5f, co2 = 612, voc = 0.625f;
+    int rssi = -61;
     uint32_t lastSample = 0;
     bool sampled = false;
     int restartAllowedAgain = 0;
@@ -79,9 +81,9 @@ struct Rig {
         r.temperature = temperature;
         r.humidity = 41.25f;
         r.pressurePa = pressurePa;
-        r.staticIaq = 52.5f;
-        r.co2 = 612;
-        r.voc = 0.625f;
+        r.staticIaq = iaq;
+        r.co2 = co2;
+        r.voc = voc;
         r.staticIaqAccuracy = static_cast<uint8_t>(accuracy);
         if (app.onBsecSample(r, clock.now())) ++restartAllowedAgain;
         lastSample = clock.now();
@@ -91,7 +93,7 @@ struct Rig {
     void step() {
         if (sampleAccuracy >= 0 && (!sampled || clock.now() - lastSample >= 3000)) sample(sampleAccuracy);
         app.onInputs(raw1, raw2, clock.now());
-        app.loop(clock.now(), true, -61, clock.now() / 1000);
+        app.loop(clock.now(), true, rssi, clock.now() / 1000);
     }
 
     void run(uint32_t ms) {
@@ -311,6 +313,33 @@ void test_change_above_threshold_is_published_at_the_next_check() {
     TEST_ASSERT_TRUE(rig->lastHas("\"temperature\":22.70"));
 }
 
+// Seen on the real device: with the absolute thresholds alone a message went out every 15 s
+void test_noise_in_polluted_air_leaves_only_the_heartbeat() {
+    static const float measured[4][3] = {
+        {211.5f, 2115, 19.465f}, {210.3f, 2103, 18.929f}, {211.5f, 2115, 19.486f}, {210.6f, 2106, 19.075f}};
+    static const int rssi[4] = {-49, -49, -46, -47};
+    rig->sampleAccuracy = 3;
+    for (int i = 0; i < 240; ++i) {                    // an hour of 15 s steps
+        rig->iaq = measured[i % 4][0];
+        rig->co2 = measured[i % 4][1];
+        rig->voc = measured[i % 4][2];
+        rig->rssi = rssi[i % 4];
+        rig->run(15000);
+    }
+    TEST_ASSERT_INT_WITHIN(1, 12, rig->stateCount());
+}
+
+void test_rssi_alone_never_publishes() {
+    rig->runWithSamples(16000, 3);
+    TEST_ASSERT_EQUAL(1, rig->stateCount());
+    rig->rssi = -95;
+    rig->run(280000);
+    TEST_ASSERT_EQUAL(1, rig->stateCount());
+    rig->run(20000);                                   // the heartbeat carries it
+    TEST_ASSERT_EQUAL(2, rig->stateCount());
+    TEST_ASSERT_TRUE(rig->lastHas("\"rssi\":-95"));
+}
+
 // A failed publish closes the connection (kit): the state goes out after the reconnect
 void test_failed_publish_is_retried() {
     rig->run(9999);
@@ -447,6 +476,8 @@ int main() {
     RUN_TEST(test_no_inputs_build_has_no_input_keys);
     RUN_TEST(test_small_changes_are_not_published_heartbeat_is);
     RUN_TEST(test_change_above_threshold_is_published_at_the_next_check);
+    RUN_TEST(test_noise_in_polluted_air_leaves_only_the_heartbeat);
+    RUN_TEST(test_rssi_alone_never_publishes);
     RUN_TEST(test_failed_publish_is_retried);
     RUN_TEST(test_ha_online_gives_a_state_after_jitter);
     RUN_TEST(test_broker_restart_reannounces_and_reports);

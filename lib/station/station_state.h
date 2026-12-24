@@ -8,7 +8,6 @@
 #include <stdint.h>
 
 #include <hakit/json_state.h>
-#include <hakit/state_filter.h>
 
 #include "def.h"                        // the identity macros, before the discovery macros
 #include "station_tokens.h"
@@ -34,7 +33,7 @@ struct StationValues {
 // restart_reason, which cannot change while the device runs
 constexpr size_t kFilterValues = 13;
 constexpr float kMinChange[kFilterValues] = {
-    5,           // rssi, dBm
+    INFINITY,    // rssi: the heartbeat only, it says nothing about the air
     INFINITY,    // uptime: the heartbeat only
     0.1f,        // temperature, °C
     0.2f,        // humidity, %
@@ -47,6 +46,20 @@ constexpr float kMinChange[kFilterValues] = {
     0.5f,        // environment_sensor_status (index)
     0.5f,        // digital_input_1
     0.5f,        // digital_input_2
+};
+
+// The same as a share of the last published value; the larger of the two counts (StationFilter).
+// Measured within one minute in polluted air, largest difference between two readings:
+// VOC 18.929..19.486 ppm = 2.9 %, CO2 2103..2115 ppm and IAQ 210.3..211.5 = 0.6 %.
+// VOC 4 %: above that noise, and up to 0.5 ppm (clean air) the absolute 0.02 ppm stays in force.
+// CO2 and IAQ 2 %: over three times the noise; the absolute values hold up to 500 ppm and IAQ 100.
+constexpr float kMinRelativeChange[kFilterValues] = {
+    0, 0, 0, 0, 0,
+    0.02f,       // iaq
+    0,
+    0.02f,       // co2
+    0.04f,       // voc
+    0, 0, 0, 0,
 };
 
 inline void filterVector(const StationValues& v, float (&out)[kFilterValues]) {
