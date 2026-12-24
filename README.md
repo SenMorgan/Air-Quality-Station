@@ -123,8 +123,9 @@ last will). Sensors expire after 900 s without a message.
 | `uptime` | `sensor.…_uptime`, shown as the time of the last start | | never |
 
 Values are checked every 15 seconds and sent when one differs enough from the last message, and at
-least every 5 minutes. A change of a digital input is sent at once. All values are also sent
-10 seconds after discovery and after Home Assistant's `online`.
+least every 5 minutes. A change of a digital input is sent at once; a pulse that ends while the
+station is busy (a gas measurement, or a connection attempt of up to about 5 s) can be missed. All
+values are also sent 10 seconds after discovery and after Home Assistant's `online`.
 
 | Value | Sent when it has changed by |
 |---|---|

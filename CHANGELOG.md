@@ -28,6 +28,7 @@ Assistant contract is a new major version.
 - The memory layout flag of the build lived in the secrets file.
 
 ### Contract / migration
+- Needs Home Assistant 2026.12.2 or newer (1.3.0: 2025.10).
 - Topics: the 12 `air-quality-station/<value>` topics become `air-quality-station/state`.
 - Every `unique_id` changes: `mqtt_<platform>_air_quality_station_<key>` becomes
   `air_quality_station_<key>`. Remove the old device before the first start of 2.0.0.
