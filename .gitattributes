@@ -1,0 +1,3 @@
+# Compared byte for byte by the native golden tests
+contract/discovery.json          text eol=lf
+contract/no_inputs/discovery.json text eol=lf
