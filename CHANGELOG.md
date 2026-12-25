@@ -19,6 +19,8 @@ Assistant contract is a new major version.
   caused one every 15 s. The RSSI never causes a message.
 - Reconnect pause grows from 5 to 60 s; a connect starts right after a BSEC sample.
 - BSEC state is kept in two checksummed flash slots.
+- The RSSI entity is disabled by default; "Wi-Fi Signal" is now named "Signal strength".
+- Discovery is no longer sent again when Home Assistant comes online; it is retained.
 
 ### Fixed
 - A blocking reconnect every 5 s disturbed the BSEC sampling.
@@ -29,7 +31,7 @@ Assistant contract is a new major version.
 
 ### Contract / migration
 - Needs Home Assistant 2026.12.2 or newer (1.3.0: 2025.10).
-- Topics: the 12 `air-quality-station/<value>` topics become `air-quality-station/state`.
+- Topics: the `air-quality-station/<value>` topics become `air-quality-station/state`.
 - Every `unique_id` changes: `mqtt_<platform>_air_quality_station_<key>` becomes
   `air_quality_station_<key>`. Remove the old device before the first start of 2.0.0.
 - Entity ids are kept, except `…_bme680_status`, which becomes `…_environment_sensor_status`.
@@ -43,6 +45,14 @@ Assistant contract is a new major version.
   `[override]` section. `scripts/migrate_override.py` converts it.
 - The BSEC calibration is imported from the 1.x layout, which stays untouched: after a rollback 1.x
   finds its calibration as it was before the update.
+
+### Since 1.2.0
+1.3.0 was withdrawn; these changes of it are part of 2.0.0.
+- Topics no longer start with `/`. Clear the retained `/air-quality-station/availability`.
+- Digital inputs are disabled by default: `-DDIGITAL_INPUTS_ENABLED=1` keeps them.
+- Values are published when they change, not every 15 s.
+- A failed BME680 no longer takes the station down: one restart, then it works on without the sensor.
+- An empty mandatory setting stops the build.
 
 ## [1.3.0]
 Withdrawn, replaced by 2.0.0.
