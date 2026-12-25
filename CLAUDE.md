@@ -93,5 +93,5 @@ discovery topic first. If the device does not answer OTA, connect USB.
 annotated tag, no binaries attached; then update `docs/FLEET.md` of the kit.
 
 ## Measured (2026-12-25, inputs enabled)
-Image 396 544 B (flash use 392 396 B), static RAM 37 372 B of 81 920, IRAM 30 484 B of 49 152,
+Image 396 864 B (flash use 392 716 B), static RAM 37 372 B of 81 920, IRAM 30 484 B of 49 152,
 `BSEC_MAX_STATE_BLOB_SIZE` 155, discovery payload 4 313 B.
