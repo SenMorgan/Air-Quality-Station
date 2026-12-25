@@ -5,7 +5,7 @@ device_class: M
 slug: air-quality-station
 device_id: air_quality_station
 expire_after: 900
-device: {name: Air Quality Station, manufacturer: SenMorgan (DIY), model: D1 mini + BME680 + IKEA Vindriktning}
+device: {name: Air Quality Station, manufacturer: SenMorgan (DIY), model: ESP8266 + BME680 + IKEA Vindriktning}
 migrated_object_ids: {pm25: air_quality_station_pm2_5}
 removed: []
 # Home Assistant reports the pm25 unit with a Greek mu; the payload keeps the micro sign of 1.x

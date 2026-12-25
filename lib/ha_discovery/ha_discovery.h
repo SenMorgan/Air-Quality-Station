@@ -25,7 +25,7 @@
 
 HAKIT_CHECK_IDS();
 HAKIT_DISCOVERY(kDiscoveryPayload,
-    HA_BEGIN("Air Quality Station", "SenMorgan (DIY)", "D1 mini + BME680 + IKEA Vindriktning", "rev1")
+    HA_BEGIN("Air Quality Station", "SenMorgan (DIY)", "ESP8266 + BME680 + IKEA Vindriktning", "rev1")
     HA_SENSOR(temperature, HA_MEASUREMENT("temperature", "°C", 1))
     HA_SENSOR(humidity, HA_MEASUREMENT("humidity", "%", 1))
     HA_SENSOR(pressure, HA_MEASUREMENT("atmospheric_pressure", "hPa", 1))
