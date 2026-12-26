@@ -26,8 +26,8 @@ If `pio` is not on PATH: `~/.platformio/penv/Scripts/pio.exe`. The contract imag
 `docker build -t hakit-contract:1.0.0 ../HA-Device-Kit/contract` (add
 `--build-arg HA_VERSION=2026.12.2` for the minimum version).
 
-While the kit tag is not on GitHub, the git-ignored override file has
-`[kit] lib = symlink://../HA-Device-Kit` at its end; remove it after the tag is published.
+To try an unpublished kit, put `[kit] lib = symlink://../HA-Device-Kit` at the end of the git-ignored
+override file, and remove it afterwards.
 
 ## Forbidden
 - Never open, print or quote `platformio_override.ini`, `.rollback/` or `.vscode/`. Never use
