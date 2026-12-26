@@ -3,7 +3,7 @@
 Format: [Keep a Changelog](https://keepachangelog.com/). Versions: semantic; a change of the Home
 Assistant contract is a new major version.
 
-## [2.0.0] - unreleased
+## [2.0.0] - 2026-12-26
 
 ### Added
 - Restart reason entity; enum entities for the environment sensor status and the IAQ accuracy.
@@ -46,13 +46,15 @@ Assistant contract is a new major version.
 - The BSEC calibration is imported from the 1.x layout, which stays untouched: after a rollback 1.x
   finds its calibration as it was before the update.
 
-### Since 1.2.0
-1.3.0 was withdrawn; these changes of it are part of 2.0.0.
+### Coming from 1.2.0
+These changes were made in 1.3.0.
 - Topics no longer start with `/`. Clear the retained `/air-quality-station/availability`.
 - Digital inputs are disabled by default: `-DDIGITAL_INPUTS_ENABLED=1` keeps them.
 - Values are published when they change, not every 15 s.
 - A failed BME680 no longer takes the station down: one restart, then it works on without the sensor.
 - An empty mandatory setting stops the build.
 
-## [1.3.0]
-Withdrawn, replaced by 2.0.0.
+## [1.3.0] - 2026-12-24
+Values are published when they change, the station works on without a failed BME680, topics have no
+leading `/`, digital inputs are off by default. Details:
+[release 1.3.0](https://github.com/SenMorgan/Air-Quality-Station/releases/tag/v1.3.0).
