@@ -4,7 +4,7 @@
 Wemos D1 mini (ESP8266, 4 MB, `eagle.flash.4m1m.ld`, DOUT), Bosch BME680 with BSEC, IKEA
 Vindriktning PM1006 over software serial, two optional digital inputs (the owner's unit has them
 enabled). Class M: mains powered, MQTT, Home Assistant discovery. Firmware 2.0.0 on
-`ha-device-kit` v1.0.0. The hardware cut-over is in `../ha-device-plans/02-air-quality-station.md`,
+`HA-Device-Kit` v1.0.0. The hardware cut-over is in `../ha-device-plans/02-air-quality-station.md`,
 tasks 10-13.
 
 ## Layout
@@ -21,19 +21,19 @@ tasks 10-13.
     HAKIT_UPDATE_GOLDEN=1 pio test -e native -f test_discovery -f test_discovery_no_inputs
     docker run --rm -v "${PWD}:/work" -w /work hakit-contract:1.0.0 python -m hakit_contract.lint contract contract/no_inputs
     docker run --rm -v "${PWD}:/work" -w /work hakit-contract:1.0.0 pytest contract -q
-    python ../ha-device-kit/tools/check_secrets.py .
+    python ../HA-Device-Kit/tools/check_secrets.py .
 If `pio` is not on PATH: `~/.platformio/penv/Scripts/pio.exe`. The contract image is built with
-`docker build -t hakit-contract:1.0.0 ../ha-device-kit/contract` (add
+`docker build -t hakit-contract:1.0.0 ../HA-Device-Kit/contract` (add
 `--build-arg HA_VERSION=2026.12.2` for the minimum version).
 
 While the kit tag is not on GitHub, the git-ignored override file has
-`[kit] lib = symlink://../ha-device-kit` at its end; remove it after the tag is published.
+`[kit] lib = symlink://../HA-Device-Kit` at its end; remove it after the tag is published.
 
 ## Forbidden
 - Never open, print or quote `platformio_override.ini`, `.rollback/` or `.vscode/`. Never use
   `pio run -v`, `-t envdump` or espota debug output: they print credentials.
 - No personal values (room, address, network name) in tracked files.
-- `ha-device-kit` is not patched from here.
+- `HA-Device-Kit` is not patched from here.
 
 ## Invariants
 - State keys and their order, `unique_id`s and `def_ent_id`s are frozen; `contract/` pins them.
@@ -76,7 +76,7 @@ IoT network (agent memory, not here); its host name is the slug.
 
 Rollback to 1.3.0, whenever the device answers OTA (safe mode included):
 
-    python ../ha-device-kit/tools/flash_image.py -e d1_mini-OTA --ip <DEVICE_IP> --sha256 4bb859e5446939c4f5bf7daf03e6b09db4203e14c382f11010cda998965f8c81 .rollback/firmware-1.3.0.bin
+    python ../HA-Device-Kit/tools/flash_image.py -e d1_mini-OTA --ip <DEVICE_IP> --sha256 4bb859e5446939c4f5bf7daf03e6b09db4203e14c382f11010cda998965f8c81 .rollback/firmware-1.3.0.bin
 
 The tool uploads the file as it is and does not print the OTA password; `--dry-run` checks everything
 but the upload. Do not use `pio run -t nobuild -t upload`: with espressif8266 4.2.1 it stops with

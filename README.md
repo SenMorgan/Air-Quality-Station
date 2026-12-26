@@ -160,7 +160,7 @@ is about 0.5 ppm.
 - 24-hour soak without `unavailable` gaps.
 
 ## Dependencies
-Installed by PlatformIO: `ha-device-kit` v1.0.0, PubSubClient3 3.3.2, BSEC Software Library 1.8.1492,
+Installed by PlatformIO: `HA-Device-Kit` v1.0.0, PubSubClient3 3.3.2, BSEC Software Library 1.8.1492,
 Unity 2.6.1 (tests).
 
 ## Copyright
