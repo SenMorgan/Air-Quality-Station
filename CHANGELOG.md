@@ -13,7 +13,7 @@ Assistant contract is a new major version.
 - Host tests of the whole station logic, Home Assistant contract tests, CI.
 
 ### Changed
-- Built on `ha-device-kit` 1.0.0 and PubSubClient3 3.3.2; all values in one JSON state document.
+- Built on `HA-Device-Kit` 1.0.0 and PubSubClient3 3.3.2; all values in one JSON state document.
 - VOC, CO2 and IAQ cause a message only when they change by the larger of the fixed threshold
   (0.02 ppm, 10 ppm, 2) and 4 %, 2 %, 2 % of the last sent value: in polluted air the noise alone
   caused one every 15 s. The RSSI never causes a message.

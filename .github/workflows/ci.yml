@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   device:
-    uses: SenMorgan/ha-device-kit/.github/workflows/device-ci.yml@v1.0.0
+    uses: SenMorgan/HA-Device-Kit/.github/workflows/device-ci.yml@v1.0.0
     with:
       firmware_envs: d1_mini d1_mini-inputs
       contract_dirs: contract contract/no_inputs

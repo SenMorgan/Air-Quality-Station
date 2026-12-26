@@ -1,4 +1,4 @@
-# What Home Assistant must make of discovery.json (schema: docs/INTERFACES.md of ha-device-kit).
+# What Home Assistant must make of discovery.json (schema: docs/INTERFACES.md of HA-Device-Kit).
 # discovery.json next to this file is written by the native golden test (HAKIT_UPDATE_GOLDEN=1).
 kit_contract: 1
 device_class: M
