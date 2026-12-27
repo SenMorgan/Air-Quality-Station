@@ -1,5 +1,5 @@
 # PlatformIO pre-script: stop an OTA upload whose flags lack the fixed host port or the password.
-# A firewall can allow host port 41000 for the connection back from the device, and an upload section in
+# A firewall can then allow the device to connect back to host port 41000 only. An upload section in
 # platformio_override.ini could replace the tracked upload_flags. Prints flag names only.
 
 Import("env")  # noqa: F821  (provided by PlatformIO/SCons)
